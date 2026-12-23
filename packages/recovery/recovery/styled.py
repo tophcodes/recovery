@@ -573,16 +573,22 @@ class Styled:
                 lines.append(([head, (line, look)], PLAIN))
             indent = " " * len(mark)
             if step["command"]:
-                command, room_for = step["command"], width - len(mark) - 2
-                for at in range(0, len(command), room_for):
-                    head = "> " if at == 0 else "  "
-                    part = command[at : at + room_for]
-                    lines.append((indent + head + part, BOLD))
+                room_for = width - len(mark) - 2
+                for command in step["command"].strip().split("\n"):
+                    for at in range(0, len(command), room_for):
+                        head = "> " if at == 0 else "  "
+                        part = command[at : at + room_for]
+                        lines.append((indent + head + part, BOLD))
             if step["warning"]:
                 warning = self._warning(step["warning"], width - len(mark))
                 lines += [(indent + line, style) for line, style in warning]
             if not room["checklist"]:
                 lines.append(("", PLAIN))
+        if room["helper"]:
+            if room["checklist"]:
+                lines.append(("", PLAIN))
+            helper = texts("room_helper", helper=room["helper"])
+            lines += [(line, PLAIN) for line in wrap(helper, width)]
         if room["end"] and len(self.exits) == 1:
             lines.append((texts("room_ended"), PLAIN))
         while lines and lines[-1][0] == "":

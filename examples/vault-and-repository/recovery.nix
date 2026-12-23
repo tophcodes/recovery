@@ -66,50 +66,61 @@ in {
     }
   ];
 
-  # The recovery, and a small scenario that shows choices and a checklist.
-  scenarios = [
-    {
-      id = "recovery";
+  # The recovery, and a small scenario that shows choices and a checklist. Its
+  # cards also make a handbook.
+  handbooks.P.title = "Strom";
+  numbers = lib.genAttrs ["P-01" "P-02" "P-03" "P-04"] (_: "used");
+  scenarios = {
+    recovery = {
+      order = 1;
       title = "Alles weg";
       text = "Kein Gerät und kein Zugang ist mehr da. Drei Share-Karten holen Tresor und Repository zurück.";
-      greeting = "Ups. Na gut, wir sind aus Ruß, wir kennen das. Kiste auf, weiter geht's!";
-      sprite = {
-        pose = "carry";
-        expression = "joy";
+      greeting = {
+        text = "Ups. Na gut, wir sind aus Ruß, wir kennen das. Kiste auf, weiter geht's!";
+        sprite = {
+          pose = "carry";
+          expression = "joy";
+        };
       };
-      start = "ready";
-    }
-    {
-      id = "power";
+      first = "ready";
+    };
+    power = {
+      order = 2;
       title = "Strom weg";
       text = "Es ist dunkel, und nichts läuft mehr. Ein Beispiel mit wenigen Räumen.";
-      greeting = "Dunkel? Wir sehen da keinen Unterschied.";
-      sprite = {
-        pose = "search";
-        expression = "wide";
+      greeting = {
+        text = "Dunkel? Wir sehen da keinen Unterschied.";
+        sprite = {
+          pose = "search";
+          expression = "wide";
+        };
       };
-      start = "P-01";
-    }
-  ];
-  rooms = {
+      first = "P-01";
+    };
+  };
+  cards = {
     "P-01" = {
+      index = ["Strom"];
       title = "Umsehen";
       text = "Schau aus dem Fenster. Haben die Nachbarn Licht?";
       needs = ["eine Taschenlampe"];
-      greeting = "Kuckuck! Wir halten solange die Lampe. Falsch herum, aber wir halten sie.";
-      sprite.pose = "search";
+      greeting = {
+        text = "Kuckuck! Wir halten solange die Lampe. Falsch herum, aber wir halten sie.";
+        sprite.pose = "search";
+      };
       exits = [
         {
           label = "Nur bei mir ist es dunkel";
-          to = "P-02";
+          card = "P-02";
         }
         {
           label = "Die ganze Straße ist dunkel";
-          to = "P-03";
+          card = "P-03";
         }
       ];
     };
     "P-02" = {
+      index = ["Sicherungskasten"];
       title = "Sicherungen";
       checklist = true;
       steps = [
@@ -123,36 +134,42 @@ in {
       exits = [
         {
           label = "Das Licht ist wieder da";
-          to = "P-04";
+          card = "P-04";
         }
         {
           label = "Es bleibt dunkel";
-          to = "P-03";
+          card = "P-03";
         }
       ];
     };
     "P-03" = {
+      index = ["Störung"];
       title = "Warten";
       text = "Sieh auf der Störungsseite deines Netzbetreibers nach, wie lange es dauert. Lass Kühlschrank und Gefriertruhe zu.";
-      greeting = "Wir können gut warten. Wir machen das beruflich.";
-      sprite = {
-        pose = "shrug";
-        expression = "wink";
+      greeting = {
+        text = "Wir können gut warten. Wir machen das beruflich.";
+        sprite = {
+          pose = "shrug";
+          expression = "wink";
+        };
       };
       exits = [
         {
           label = "Der Strom ist zurück";
-          to = "P-04";
+          card = "P-04";
         }
       ];
     };
     "P-04" = {
+      index = ["Geräte"];
       title = "Licht an";
       text = "Steck die Geräte nacheinander wieder ein.";
-      greeting = "Geschafft! Wir sind sehr stolz auf dich. Und ein bisschen staubig.";
-      sprite = {
-        pose = "cheer";
-        expression = "joy";
+      greeting = {
+        text = "Geschafft! Wir sind sehr stolz auf dich. Und ein bisschen staubig.";
+        sprite = {
+          pose = "cheer";
+          expression = "joy";
+        };
       };
       end = true;
     };

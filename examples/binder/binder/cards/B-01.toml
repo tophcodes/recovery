@@ -1,0 +1,12 @@
+title = "Where does the water come from?"
+shortTitle = "Where from"
+index = ["Water"]
+warning = "Water and electricity: stay out of the room if a socket or a power strip is wet."
+
+[[exits]]
+label = "From a pipe, a tap or a machine"
+card = "B-02"
+
+[[exits]]
+label = "It has stopped"
+card = "B-03"

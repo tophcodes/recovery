@@ -86,7 +86,8 @@ class Plain:
             mark = "[x] " if number - 1 in ticks else ""
             self.say(f"{number}. {mark}{step['text']}")
             if step["command"]:
-                self._write(f"   > {step['command']}")
+                for line in step["command"].strip().split("\n"):
+                    self._write(f"   > {line}")
             if step["warning"]:
                 self.warn(step["warning"])
             open_yet = room["checklist"] and number - 1 not in ticks
@@ -94,6 +95,8 @@ class Plain:
                 ticks.add(number - 1)
         if room["checklist"] and len(ticks) < len(room["steps"]):
             self._write(texts("room_open", count=len(room["steps"]) - len(ticks)))
+        if room["helper"]:
+            self.say(texts("room_helper", helper=room["helper"]))
         if room["end"] and len(exits) == 1:
             self._write(texts("room_ended"))
         self._write(f"\n{texts('room_exits')}")

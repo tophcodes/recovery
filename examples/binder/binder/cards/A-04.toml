@@ -1,0 +1,13 @@
+title = "What is a share card?"
+index = ["Share card", "Key"]
+
+[answer]
+text = """
+One piece of a key. Two of the three pieces make the whole key, and one alone opens nothing.
+
+That way no thief gets far with one card, and one card may get lost."""
+sprite = {pose = "shrug", expression = "wink"}
+
+[[exits]]
+label = "This is how two cards become the key"
+card = "A-02"

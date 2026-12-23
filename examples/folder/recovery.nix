@@ -1,8 +1,8 @@
 # One folder from one backup, opened with two of three shares.
 # The address is an example and the access data opens a test backup only.
 {lib, ...}: {
-  name = "photo-recovery";
-  title = "PHOTO RECOVERY";
+  name = lib.mkDefault "photo-recovery";
+  title = lib.mkDefault "PHOTO RECOVERY";
   testData = true;
   shares = {
     threshold = 2;

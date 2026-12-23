@@ -3,11 +3,13 @@
   recovery = import ../../module {inherit lib;};
   vaultExample = ../../examples/vault-and-repository/recovery.nix;
   folderExample = ../../examples/folder/recovery.nix;
+  binderExample = ../../examples/binder/recovery.nix;
 in {
   perSystem = {pkgs, ...}: let
     mkRecovery = recovery.mkRecovery pkgs;
     vault = mkRecovery vaultExample;
     folder = mkRecovery folderExample;
+    binder = mkRecovery binderExample;
 
     # Backups that the access data of the examples open.
     backups =
@@ -43,6 +45,10 @@ in {
         imports = [folderExample change];
         backups.photos.repository = lib.mkOverride 900 "${backups}/photos";
       };
+    withBinder = mkRecovery {
+      imports = [binderExample];
+      backups.photos.repository = lib.mkOverride 900 "${backups}/photos";
+    };
     # The commit in the test repository keeps its date.
     anyAge.guide = lib.mkForce (map (step:
         lib.recursiveUpdate step (lib.optionalAttrs (step ? git) {git.maxAgeDays = null;}))
@@ -81,6 +87,29 @@ in {
         };
       };
     demo = demoOf (withVault anyAge) ./testdata/shares.txt;
+    binderDemo = demoOf withBinder ./testdata/folder-shares.txt;
+    # Nothing of the exercise lands in the real home directory.
+    playable = name: program:
+      pkgs.writeShellApplication {
+        inherit name;
+        meta.license = lib.licenses.mit;
+        text = ''
+          export HOME=''${XDG_RUNTIME_DIR:-/tmp}/${name}-home
+          mkdir -p "$HOME"
+          exec ${lib.getExe program} --directory "''${XDG_RUNTIME_DIR:-/tmp}/${name}" "$@"
+        '';
+      };
+    # The printed example for docs/: all parts in one file, and two pages.
+    binderSample = pkgs.runCommand "recovery-binder-sample" {nativeBuildInputs = [pkgs.poppler-utils pkgs.imagemagick];} ''
+      mkdir $out
+      pdfunite ${printed.binder}/*.pdf $out/binder.pdf
+      picture() {
+        pdftoppm -r 80 -png -singlefile -f "$1" -l "$1" $out/binder.pdf page
+        magick page.png -bordercolor '#888' -border 1 -strip "$out/$2.png"
+      }
+      picture 1 binder-envelope
+      picture 6 binder-card
+    '';
 
     programs = lib.mapAttrs (_: made: lib.getExe made.recovery) {
       current = withVault anyAge;
@@ -101,6 +130,7 @@ in {
       };
       no_repository = withVault {backups.git.repository = "${backups}/none";};
       photos = withFolder {};
+      binder = withBinder;
       post_quantum = withFolder manyShares;
       # A line for every group, so the box has to scroll.
       narrow = withFolder {
@@ -110,11 +140,18 @@ in {
       steps = withFolder (import ../../module/tests/steps.nix {inherit lib pkgs;});
     };
 
+    # The printed parts of both examples with cards. `binder` has them as TOML
+    # and in English, `vault` as Nix and in German.
+    printed =
+      lib.mapAttrs (name: made: pkgs.runCommand "recovery-printed-${name}" {} "${lib.getExe made.binder} $out")
+      {inherit binder vault;};
+
     testsIn = file:
       map (line: lib.head (builtins.match "def (test_[a-z0-9_]+).*" line))
       (lib.filter (lib.hasPrefix "def test_") (lib.splitString "\n" (builtins.readFile file)));
     tests = lib.concatMap testsIn [
       ./testdata/test_adventure.py
+      ./testdata/test_binder.py
       ./testdata/test_folder.py
       ./testdata/test_recovery.py
       ./testdata/test_shares.py
@@ -127,10 +164,13 @@ in {
         // {
           demo = lib.getExe demo;
           inherit backups;
+          printed_binder = printed.binder;
+          printed_vault = printed.vault;
           nativeBuildInputs = [
             (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte ps.pytest]))
             pkgs.age
             pkgs.nodejs
+            pkgs.poppler-utils
             pkgs.procps
             pkgs.rclone
             pkgs.ssss
@@ -182,7 +222,7 @@ in {
       pkgs.writeText "options.md" (lib.trim ''
         # Options
 
-        Generated from `module/options.nix` by `just options`. An option without
+        Generated from `module/` by `just options`. An option without
         a default has to be set. `id`, `title`, `intro`, `greeting`, `waiting`,
         `help` and `optional` exist for every kind of step and are described at
         `restore`; `optional` defaults to true for `git`.
@@ -190,7 +230,9 @@ in {
         ${lib.concatStrings (lib.mapAttrsToList section (lib.filterAttrs (name: _: !repeated name) optionsNix))}''
       + "\n");
 
-    wrong = import ../../module/tests/wrong.nix {inherit lib pkgs recovery folderExample;};
+    wrong =
+      import ../../module/tests/wrong.nix {inherit lib pkgs recovery folderExample;}
+      ++ import ../../module/tests/cards.nix {inherit lib recovery;};
     configurationChecks = {
       options-documented = pkgs.runCommand "recovery-options-documented" {} ''
         diff -u ${../../docs/options.md} ${optionsDoc} || {
@@ -205,7 +247,26 @@ in {
         grep -qE -- '-vaultwarden' ${pkgs.closureInfo {rootPaths = [vault.recovery];}}/store-paths
         touch $out
       '';
-      # Texts and rooms are free text, so the build itself refuses shares.
+      # What prints stays with the programs that print.
+      recovery-prints-nothing = pkgs.runCommand "recovery-prints-nothing" {} ''
+        ! grep -E -- '-(typst|nodejs|courier-prime|departure-mono|.*-pages)' ${pkgs.closureInfo {rootPaths = [binder.recovery];}}/store-paths
+        grep -qE -- '-typst' ${pkgs.closureInfo {rootPaths = [binder.binder];}}/store-paths
+        ! grep -E -- '-nodejs' ${pkgs.closureInfo {rootPaths = [binder.binder binder.split];}}/store-paths
+        touch $out
+      '';
+      # Equal input gives equal sprites, and seed, pose and expression each
+      # change them.
+      sprites-on-paper = pkgs.runCommand "recovery-sprites-on-paper" {nativeBuildInputs = [pkgs.nodejs];} ''
+        cp -r ${lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [./paper/sprites ./recovery/poses.json];
+        }} source
+        node source/paper/sprites/test.mjs
+        node source/paper/sprites/print.mjs ${recovery.pages pkgs binder.config {parts = true;}}/binder.json again
+        diff -r ${recovery.pages pkgs binder.config {parts = true;}}/sprites again
+        touch $out
+      '';
+      # Texts and cards are free text, so the build itself refuses shares.
       no-shares = let
         share = lib.head (lib.splitString "\n" (builtins.readFile ./testdata/shares.txt));
         digits = lib.last (lib.splitString "-" share);
@@ -215,7 +276,7 @@ in {
           pkgs.testers.testBuildFailure (recovery.configFile pkgs "with-share"
             (recovery.evaluate {
               imports = [vaultExample];
-              rooms."P-01".text = lib.mkForce text;
+              cards."P-01".text = lib.mkForce text;
             }).config.adventure);
       in
         pkgs.runCommand "recovery-no-shares" {} ''
@@ -267,23 +328,17 @@ in {
     packages =
       {
         inherit (vault) recovery split;
+        inherit (binder) binder;
         default = vault.recovery;
         options-doc = optionsDoc;
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         demo-recording = recording;
         recovery-tests = pkgs.linkFarm "recovery-tests" checks;
-        # The program with the test backups and the shares to type.
-        demo = pkgs.writeShellApplication {
-          name = "recovery-demo";
-          meta.license = lib.licenses.mit;
-          text = ''
-            # Nothing of the exercise lands in the real home directory.
-            export HOME=''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo-home
-            mkdir -p "$HOME"
-            exec ${lib.getExe demo} --directory "''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo" "$@"
-          '';
-        };
+        # The programs with test backups and test cards to choose from.
+        demo = playable "recovery-demo" demo;
+        demo-binder = playable "recovery-demo-binder" binderDemo;
+        binder-sample = binderSample;
       };
     checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux checks;
   };

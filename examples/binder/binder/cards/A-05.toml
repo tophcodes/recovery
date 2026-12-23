@@ -1,0 +1,19 @@
+title = "Check the binder"
+index = ["Maintenance"]
+needs = ["the binder", "a pen"]
+helper = "whoever put the binder together"
+
+[maintenance]
+intervalDays = 365
+dueEarly = ["The seal of the envelope is broken", "Someone with a share card moved away"]
+
+[[steps]]
+text = "Compare the identifier on every part with the current list. Print a part again if it differs."
+command = "nix run .#binder -- printed"
+
+[[steps]]
+text = "Ask everybody with a share card whether they still have it."
+sprite = {pose = "point", expression = "wide"}
+
+[[steps]]
+text = "Write the date on the first page and sign."

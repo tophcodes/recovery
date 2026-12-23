@@ -1,0 +1,20 @@
+title = "What happened to the computer?"
+shortTitle = "What happened"
+index = ["Photos", "Computer"]
+text = "The photos also lie in a backup. How to get there depends on the computer."
+needs = ["a pen"]
+
+[greeting]
+text = "Deep breath. We carried all the pictures away last night, one by one."
+sprite = {pose = "wave", expression = "joy"}
+
+[[steps]]
+text = "Write down when you last saw the photos. A backup from before that day has them."
+
+[[exits]]
+label = "It is broken or gone"
+card = "A-02"
+
+[[exits]]
+label = "I do not know what a share card is"
+card = "A-04"

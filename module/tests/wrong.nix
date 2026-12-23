@@ -7,46 +7,39 @@
   folderExample,
 }: let
   changed = change: {imports = [folderExample change];};
-  messages = change: recovery.failures (recovery.evaluate (changed change)).config {};
+  messages = change: recovery.failures (recovery.evaluate (changed change)).config "recovery";
   step = lib.head (import folderExample {inherit lib;}).guide;
   guide = steps: {guide = lib.mkForce steps;};
 
-  # Two rooms that work, with some of it replaced.
-  place = rooms: {
-    scenarios = [
-      {
-        id = "all";
+  # Two cards that work, with some of it replaced.
+  place = cards: {
+    scenarios = {
+      all = {
         title = "All";
-        start = "ready";
-      }
-      {
-        id = "short";
+        first = "ready";
+      };
+      short = {
         title = "Short";
-        start = "A-1";
-      }
-    ];
-    rooms =
+        first = "A-1";
+      };
+    };
+    cards =
       lib.recursiveUpdate {
         "A-1" = {
           title = "First";
-          exits = [
-            {
-              label = "On";
-              to = "A-2";
-            }
-          ];
+          exits = exit "A-2";
         };
         "A-2" = {
           title = "Last";
           end = true;
         };
       }
-      rooms;
+      cards;
   };
-  exit = to: [
+  exit = card: [
     {
       label = "On";
-      inherit to;
+      inherit card;
     }
   ];
 
@@ -100,73 +93,53 @@
         };
       })
       7);
-    "rooms.A-1: the exit `On` leads to `A-3`, which is no room" = place {
+    "cards.A-1: the exit `On` leads to `A-3`, which is no card" = place {
       "A-1".exits = exit "A-3";
       "A-2" = {
         end = true;
         exits = exit "A-1";
       };
     };
-    "rooms.A-3: no scenario leads there" = place {
+    "cards.A-3: no scenario leads there" = place {
       "A-3" = {
         title = "Alone";
         end = true;
       };
     };
-    "rooms.A-2: a dead end" = place {"A-2".end = false;};
+    "cards.A-2: a dead end" = place {"A-2".end = false;};
     # A circle without a way out is a dead end too.
-    "rooms.A-1: a dead end" = place {
+    "cards.A-1: a dead end" = place {
       "A-2" = {
         end = false;
         exits = exit "A-1";
       };
     };
-    "scenarios.short: it starts in `A-9`, which is no room" = lib.recursiveUpdate (place {}) {
-      scenarios = [
-        {
-          id = "short";
-          title = "Short";
-          start = "A-9";
-        }
-      ];
-    };
-    "the id `short` appears more than once" = {
-      scenarios =
-        lib.genList (_: {
-          id = "short";
-          title = "Short";
-          start = "ready";
-        })
-        2;
-    };
-    "rooms.shares: the recovery already has a room with this id" = place {
+    "scenarios.short: it starts in `A-9`, which is no card" = lib.recursiveUpdate (place {}) {scenarios.short.start = "A-9";};
+    "cards.shares: the recovery already has a card with this id" = place {
       "A-1".exits = exit "shares";
       shares = {
         title = "Mine";
         end = true;
       };
     };
-    "rooms.A-1: it runs `videos`, which is no step of the guide" = place {"A-1".run = "videos";};
-    "rooms.A-1: a room that runs a step has one exit, and no steps to read" = place {
+    "cards.A-1: it runs `videos`, which is no step of the guide" = place {"A-1".run = "videos";};
+    "cards.A-1: it runs a step, so its own steps and further exits would never show" = place {
       "A-1" = {
         run = "photos";
         steps = [{text = "Read";}];
       };
     };
     "scenarios: none leads to `photos` of the guide" = {
-      scenarios = [
-        {
-          id = "short";
-          title = "Short";
-          start = "A-1";
-        }
-      ];
-      rooms."A-1" = {
+      scenarios.short = {
+        title = "Short";
+        first = "A-1";
+      };
+      cards."A-1" = {
         title = "Only";
         end = true;
       };
     };
-    "rooms.A-1: 7 exits do not fit, 6 do" = place {"A-1".exits = lib.genList (_: lib.head (exit "A-2")) 7;};
+    "cards.A-1: 7 exits do not fit on the screen, 6 do" = place {"A-1".exits = lib.genList (_: lib.head (exit "A-2")) 7;};
     "texts.needs: there is no value for `{shares}`" = {texts.needs = "You need {shares} cards.";};
     "the same number of lines" = {
       sprites.frames = {
@@ -182,8 +155,13 @@
     "an unknown option" = {shares.minimum = 2;};
     "shares in the configuration" = {shares.values = ["spare-1-00"];};
     "a demo in the configuration" = {demo = true;};
-    "an unknown pose" = place {"A-1".sprite.pose = "sleep";};
-    "an unknown option of a room" = place {"A-1".exit = "A-2";};
+    "an unknown pose" = place {
+      "A-1".greeting = {
+        text = "Hello";
+        sprite.pose = "sleep";
+      };
+    };
+    "an unknown option of a card" = place {"A-1".exit = "A-2";};
     "an unknown text" = {texts.welcome = "Hello";};
     "an unknown kind of step" = guide [{download = {};}];
     "an unknown option of a step" = guide [{restore = step.restore // {directory = "x";};}];
@@ -203,8 +181,8 @@ in
       lib.optional (accepts change) "accepted: ${name}")
     refused)
   ++ lib.optional (!accepts {}) "refused: the example itself"
-  ++ lib.optional (!accepts (place {})) "refused: two rooms: ${toString (messages (place {}))}"
-  # A room may lead into the recovery.
+  ++ lib.optional (!accepts (place {})) "refused: two cards: ${toString (messages (place {}))}"
+  # A card may lead into the recovery.
   ++ lib.optional (!accepts (place {
     "A-2" = {
       exits = exit "ready";
@@ -221,7 +199,7 @@ in
   ++ lib.optional (!evaluates (recovery.mkRecovery pkgs (changed {access = lib.mkForce ./.;})).split) "split needs the access data"
   # A new project from the template lacks nothing else.
   ++ (let
-    found = recovery.failures (recovery.evaluate ../../templates/default/recovery.nix).config {};
+    found = recovery.failures (recovery.evaluate ../../templates/default/recovery.nix).config "recovery";
   in
     lib.optional (lib.length found != 1 || !lib.hasPrefix "backups.documents.passwordFile" (lib.head found)) "the template: ${toString found}")
   ++ lib.optional (lib.attrNames tables.de != lib.attrNames tables.en) "the languages have different texts"

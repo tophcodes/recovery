@@ -1,0 +1,13 @@
+title = "Dry everything"
+index = ["Damage"]
+end = true
+
+[greeting]
+text = "All dry? Then we come out again. Slowly."
+sprite = {pose = "cheer", expression = "joy"}
+
+[[steps]]
+text = "Take pictures of the damage before you clean up. The insurance asks for them."
+
+[[steps]]
+text = "Open the windows."

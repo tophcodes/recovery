@@ -71,7 +71,7 @@
     description = "Name of the backup in `backups`.";
   };
 in {
-  imports = [./rooms.nix];
+  imports = [./cards.nix];
 
   options = {
     name = mkOption {
@@ -361,6 +361,12 @@ in {
       });
     };
 
+    textProblems = mkOption {
+      internal = true;
+      readOnly = true;
+      type = types.listOf types.raw;
+      description = "What is wrong with the texts.";
+    };
     # Assertions: `wrong`, `message`, and `shares` on those that `split` needs.
     problems = mkOption {
       internal = true;
@@ -368,6 +374,17 @@ in {
       description = "What is wrong with the configuration.";
     };
   };
+
+  config.textProblems = let
+    words = text: lib.unique (lib.concatLists (lib.filter lib.isList (builtins.split "\\{([a-z_]+)}" text)));
+  in
+    lib.mapAttrsToList (key: value: let
+      unknown = lib.subtractLists (words tables.en.${key}) (words value);
+    in {
+      wrong = unknown != [];
+      message = "texts.${key}: there is no value for ${lib.concatMapStringsSep ", " (word: "`{${word}}`") unknown} in this text.";
+    })
+    config.texts;
 
   config.problems = let
     cfg = config;
@@ -380,7 +397,6 @@ in {
       3
       + lib.length (lib.filter (step: step.menu or null != null && step.kind != "vaultwarden") steps)
       + lib.length (lib.concatMap (step: lib.filter (x: x != null) (lib.attrValues step.menu)) vaults);
-    words = text: lib.unique (lib.concatLists (lib.filter lib.isList (builtins.split "\\{([a-z_]+)}" text)));
     quoted = list: lib.concatMapStringsSep ", " (x: "`${x}`") list;
     files = lib.concatLists (lib.mapAttrsToList (name: backup:
         lib.concatMap (option:
@@ -459,13 +475,5 @@ in {
       wrong = !lib.any (step: step.kind == "restore" && step.id == vault.data) (lib.take (lib.lists.findFirstIndex (step: step.kind == "vaultwarden") 0 steps) steps);
       message = "guide: the step `${vault.id}` opens the data of `${vault.data}`, but no `restore` step before it has that id.";
     })
-    vaults
-    ++ lib.mapAttrsToList (key: value: let
-      unknown = lib.subtractLists (words tables.en.${key}) (words value);
-    in {
-      shares = true;
-      wrong = unknown != [];
-      message = "texts.${key}: there is no value for ${quoted (map (word: "{${word}}") unknown)} in this text.";
-    })
-    cfg.texts;
+    vaults;
 }

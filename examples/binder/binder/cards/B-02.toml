@@ -1,0 +1,15 @@
+title = "Shut off the water"
+shortTitle = "Shut it off"
+index = ["Main valve"]
+checklist = true
+helper = "the neighbours, or a plumber"
+
+[[steps]]
+text = "Close the main valve. It is where the pipe enters the building."
+
+[[steps]]
+text = "Open the lowest tap, so that the pipes run empty."
+
+[[exits]]
+label = "Nothing runs any more"
+card = "B-03"

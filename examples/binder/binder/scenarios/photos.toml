@@ -1,0 +1,32 @@
+title = "Photos gone"
+order = 1
+text = "The computer with the photos is broken, lost or stolen. Two share cards bring them back."
+reader = "whoever holds a share card"
+openWhen = "the computer with the photos is gone for good."
+needs = ["two share cards", "a computer with internet"]
+first = "A-01"
+goals = ["A-03"]
+
+[greeting]
+text = "Gone? Nonsense. They are just somewhere else. We know the way!"
+sprite = {pose = "carry", expression = "joy"}
+
+[pamphlet]
+text = """
+In this envelope lies a letter. It leads you to the handbook that brings the photos back.
+
+The handbooks stand next to the envelope."""
+proceed = "The computer is broken, lost or stolen, and nobody else has the photos."
+stop = "The computer still starts? Then put everything back and copy the photos from it."
+sprite = {pose = "point", expression = "calm"}
+
+[letter]
+openWhen = "you have read the sheet and have ten quiet minutes."
+greeting = {text = "Sit down first. Then one step after the other.", sprite = {pose = "shrug", expression = "calm"}}
+
+[[steps]]
+text = "Write down today's date and what happened."
+
+[[steps]]
+text = "Take handbook A out of the binder."
+sprite = {pose = "carry", expression = "wide"}

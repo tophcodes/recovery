@@ -4,9 +4,11 @@ A seed decides the fur, the caller decides pose, expression and size. The light
 is the text colour used as background, so a sprite is as dark as the terminal.
 """
 
+import json
 import math
 import random
 from functools import lru_cache
+from pathlib import Path
 
 # Characters at size 1. Each one holds 2 by 4 dots.
 WIDTH, HEIGHT = 16, 7
@@ -21,17 +23,9 @@ CLOSED = "━"
 # What a character of the picture is made of.
 FUR, EDGE, EYE = "fur", "edge", "eye"
 
-# Elbow and hand of the left and right arm from the shoulder, for a radius of 49.
-ARMS = {
-    "rest": ((-14, 12, -13, 27), (14, 12, 13, 27)),
-    "wave": ((-14, 12, -13, 27), (21, -9, 25, -41)),
-    "cheer": ((-21, -9, -23, -43), (21, -9, 23, -43)),
-    "point": ((-14, 12, -13, 27), (20, 1, 45, -7)),
-    "carry": ((-24, -22, 4, -50), (24, -22, -4, -50)),
-    "shrug": ((-17, 11, -33, -5), (17, 11, 33, -5)),
-    "hide": ((-22, -40, 31, -47), (22, -40, -31, -47)),
-    "search": ((-14, 12, -13, 27), (22, -22, -14, -37)),
-}
+# Elbow and hand of the left and right arm from the shoulder, for a radius of
+# 49. The sprites on paper have the same arms.
+ARMS = json.loads(Path(__file__).with_name("poses.json").read_text())["arms"]
 # Frames after which everything repeats, four of them per second.
 CYCLE = 24
 SWAY = (0, 1, 1, 0, -1, -1)

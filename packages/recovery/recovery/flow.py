@@ -101,7 +101,7 @@ class Flow:
         # Beside the way, the progress stays where it was.
         if room["id"] in way:
             self.at = way.index(room["id"])
-        titles = [self.rooms[id]["title"] for id in way]
+        titles = [self.rooms[id]["shortTitle"] for id in way]
         self.ui.place(titles, self.at, room["help"])
         if room["run"]:
             self.work(room)

@@ -1,0 +1,8 @@
+title = "Water on the floor"
+order = 2
+text = "Something drips, runs or stands where it should not."
+first = "B-01"
+
+[greeting]
+text = "We do not like water. It makes us so flat."
+sprite = {pose = "hide", expression = "startled"}

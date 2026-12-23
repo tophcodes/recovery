@@ -1,0 +1,18 @@
+title = "Keep the photos safe"
+shortTitle = "Keep them safe"
+index = ["Second copy"]
+run = "menu"
+text = "The photos were in @photos.path@ and lie in the folder with the same path now."
+helper = "someone who holds another share card"
+checklist = true
+
+[[steps]]
+text = "Open a few pictures, old and new ones."
+
+[[steps]]
+text = "Copy the folder to a second disk."
+sprite = {pose = "carry", expression = "wide"}
+
+[[steps]]
+text = "Delete the key."
+command = "shred -u key.txt"

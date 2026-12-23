@@ -1,0 +1,29 @@
+title = "Fetch the photos from the backup"
+shortTitle = "Fetch photos"
+index = ["Backup", "restic"]
+# On the screen the program does these steps.
+run = "photos"
+needs = ["two share cards", "the access sheet", "a computer with internet"]
+helper = "someone who has restored a backup before"
+
+[[steps]]
+text = "Type in both cards, one after the other. Out comes the key. Save it as key.txt."
+command = "ssss-combine -t 2"
+
+[[steps]]
+text = "Open the access sheet with the key. The password of the backup is on the screen now."
+command = "age -d -i key.txt photos.age"
+
+[[steps]]
+text = "Look at the backups. The newest one is at the bottom."
+command = "restic -r @photos.repository@ snapshots"
+sprite = {pose = "search", expression = "curious"}
+
+[[steps]]
+text = "Fetch the newest one into an empty folder."
+command = "restic -r @photos.repository@ restore latest --target photos"
+warning = "restic overwrites files of the same name in the folder. Take an empty one."
+
+[[exits]]
+label = "The folder has pictures in it"
+card = "A-03"
