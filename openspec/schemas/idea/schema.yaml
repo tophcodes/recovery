@@ -1,0 +1,21 @@
+name: idea
+version: 1
+description: An idea parked for later - one note, no specs, no design, no tasks
+artifacts:
+  - id: idea
+    generates: idea.md
+    description: Short note on what the idea is and why it matters
+    template: idea.md
+    instruction: |
+      Write down the idea so it can be picked up later.
+
+      Sections:
+      - **What**: 1-3 sentences on the idea itself.
+      - **Why**: the problem or opportunity behind it.
+      - **Open questions**: what must be answered before the idea becomes a proposal.
+
+      Keep it to the idea. Do not design a solution, write requirements or plan
+      tasks: those come when the change is promoted. Promotion sets
+      `schema: spec-driven` in the change's `.openspec.yaml` and deletes its
+      `skip_specs: true` line.
+    requires: []

@@ -1,0 +1,17 @@
+schema: spec-driven
+
+# Constraints an agent cannot infer from the code. Rules per artifact go under
+# `rules:`, guidance for apply and archive under `operations:`; see the
+# OpenSpec documentation for both.
+context: |
+  Write all artifacts in English, even when the conversation is in German.
+operations:
+  apply:
+    guidance:
+      - >-
+        Before the first task, run `herdr-claim <change> <task-id>...` with the
+        IDs of the tasks you will do, for example `herdr-claim retire-nomad 2.1
+        2.2`. It labels your herdr terminal, and the workbench monitor counts
+        your progress from those tasks. Skip it where `herdr-claim` is not
+        installed.
+      - When you stop working on the change, run `herdr-claim --clear`.
