@@ -44,3 +44,8 @@ until the first real release.
 In `packages/recovery/recovery/`, `core.py` does the work and `flow.py` leads the
 conversation. `flow.py` runs with any display that has the methods of
 `plain.py`.
+
+## License
+
+MIT, see `LICENSE`. Programs such as age, ssss, restic, git and Vaultwarden come
+from nixpkgs, run as separate programs and keep their own licenses.

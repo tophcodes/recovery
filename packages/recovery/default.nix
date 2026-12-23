@@ -29,7 +29,10 @@ in {
           --access ${access} \
           --web-vault ${pkgs.vaultwarden.webvault}/share/vaultwarden/vault "$@"
       '';
-      meta.description = "Opens the password vault and the repository from the backup";
+      meta = {
+        description = "Opens the password vault and the repository from the backup";
+        license = lib.licenses.mit;
+      };
     };
 
   perSystem = {pkgs, ...}: let
@@ -138,6 +141,7 @@ in {
         # The program with the test backups and the shares to type.
         demo = pkgs.writeShellApplication {
           name = "recovery-demo";
+          meta.license = lib.licenses.mit;
           text = ''
             echo "Übung mit Testdaten. Die drei Karten zum Abtippen oder Kopieren:"
             head -n 3 ${./testdata/shares.txt}
