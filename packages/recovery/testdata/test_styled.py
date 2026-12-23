@@ -1,12 +1,15 @@
 """The styled display on 80 by 24, and when the plain one takes its place."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
 from driver import SHARES
 from screen import Screen
 from test_recovery import no_share_in, work
+
+SPRITE = re.compile("[\u2801-\u28ff]")
 
 
 def start(**options) -> Screen:
@@ -27,13 +30,14 @@ def test_styled_pages():
     screen = start()
     screen.sees("Leg die Karten bereit.")
     screen.sees("Wir holen das!")
+    assert SPRITE.search("".join(screen.page.display))
     framed(screen)
     screen.types("\r")
     for position, share in enumerate(SHARES[:3], 1):
         screen.types_share(position, share)
         no_share_in("".join(screen.page.display))
         # No sprite and no joke beside the shares.
-        assert "▟" not in "".join(screen.page.display)
+        assert not SPRITE.search("".join(screen.page.display))
     screen.sees("DER TRESOR IST OFFEN: https://localhost:")
     screen.sees("6 Beenden und aufräumen")
     framed(screen)

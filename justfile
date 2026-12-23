@@ -18,6 +18,14 @@ demo *args:
 record:
     install -m 644 "$(nix build --no-link --print-out-paths .#demo-recording)"/demo.* docs/
 
+# make a new key and split it, with the numbers of the first example
+split *args:
+    nix run .#split -- {{ args }}
+
+# write docs/options.md from the option declarations
+options:
+    install -m 644 "$(nix build --no-link --print-out-paths .#options-doc)" docs/options.md
+
 # format all files
 fmt:
     treefmt

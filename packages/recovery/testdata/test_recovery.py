@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from driver import OTHER, SHARES, Reader, login
+from driver import FOLDER, OTHER, SHARES, Reader, login
 
 
 def start(which: str = "current", **options) -> Reader:
@@ -29,7 +29,7 @@ def begin(which: str = "current") -> Reader:
 
 def no_share_in(text: str) -> None:
     text = re.sub(r"\s", "", text)
-    for share in SHARES + OTHER:
+    for share in SHARES + OTHER + FOLDER:
         digits = share.split("-")[2]
         for at in range(len(digits) - 12):
             assert digits[at : at + 12] not in text
@@ -55,8 +55,8 @@ def test_whole_way():
     reader.sees("Gesichert in")
     saved = Path(os.environ["HOME"], "gerettet")
     assert (saved / "tresor" / "db.sqlite3").stat().st_size > 0
-    assert (saved / "infra" / "secrets" / "probe.age").exists()
-    assert not list(saved.rglob("key.txt")) + list(saved.rglob("*.access"))
+    assert (saved / "repository" / "secrets" / "probe.age").exists()
+    assert sorted(path.name for path in saved.iterdir()) == ["repository", "tresor"]
     # The vault runs again after the copy was taken.
     assert login(address) == "Probe-Eintrag: geheim-1"
     reader.types("6")

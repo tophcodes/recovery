@@ -5,6 +5,7 @@ import textwrap
 from contextlib import contextmanager
 
 from .keyboard import Keyboard
+from .texts import Texts
 
 ASCII = str.maketrans(
     {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}
@@ -16,8 +17,15 @@ WRAP = {"break_long_words": False, "break_on_hyphens": False}
 
 
 class Plain:
-    def __init__(self, keyboard: Keyboard, steps: list[str], ascii_only: bool = False):
+    def __init__(
+        self,
+        keyboard: Keyboard,
+        texts: Texts,
+        steps: list[str],
+        ascii_only: bool = False,
+    ):
         self.steps = steps
+        self.texts = texts
         self.keyboard = keyboard
         self.ascii_only = ascii_only
 
@@ -40,15 +48,23 @@ class Plain:
     def say(self, *sentences: str) -> None:
         self._paragraph(" ".join(sentences))
 
+    def announce(self, text: str) -> None:
+        """What the reader has been waiting for."""
+        self._paragraph(text)
+
+    def show(self, output: str) -> None:
+        """Output of another program, line by line."""
+        self._write(output)
+
     def warn(self, text: str) -> None:
-        self._paragraph(f"ACHTUNG: {text}")
+        self._paragraph(f"{self.texts('attention')}: {text}")
 
     def problem(self, message: str, advice: str, detail: str = "") -> None:
         self._write("")
         if detail:
             self._write(detail)
-        self._paragraph(f"DAS HAT NICHT GEKLAPPT: {message}")
-        self._paragraph(f"Was jetzt? {advice}")
+        self._paragraph(f"{self.texts('failed')}: {message}")
+        self._paragraph(self.texts("what_now", advice=advice))
 
     def _show(self, prompt: str):
         shown = ""
@@ -78,26 +94,28 @@ class Plain:
         return text
 
     def confirm(self, question: str) -> bool:
+        texts = self.texts
+        yes, no = texts("yes"), texts("no")
         while True:
-            answer = self.ask(f"{question} [j/n]").lower()
-            if answer in ("j", "ja"):
+            answer = self.ask(f"{question} [{yes}/{no}]").lower()
+            if answer in (yes, texts("do_yes")):
                 return True
-            if answer in ("n", "nein"):
+            if answer in (no, texts("do_no")):
                 return False
-            self._write("Bitte j oder n eingeben.")
+            self._write(texts("yes_or_no"))
 
     def pause(self, text: str = "") -> None:
-        self.ask(f"{text} Weiter mit Enter.".strip())
+        self.ask(f"{text} {self.texts('press_enter')}".strip())
 
     def choose(self, options: list[str]) -> int:
         self._write("")
         for number, option in enumerate(options, 1):
             self._write(f"{number}  {option}")
         while True:
-            answer = self.ask("Nummer:")
+            answer = self.ask(self.texts("number_prompt"))
             if answer.isdecimal() and 1 <= int(answer) <= len(options):
                 return int(answer)
-            self._write(f"Bitte eine Zahl von 1 bis {len(options)}.")
+            self._write(self.texts("number_range", count=len(options)))
 
     def clear(self) -> None:
         pass

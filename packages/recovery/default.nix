@@ -1,92 +1,104 @@
-{
-  config,
-  lib,
-  ...
-}: let
-  inherit (config.flake.lib) mkRecovery;
-  defaults = lib.importTOML ./config.toml;
+# The programs of both examples, their tests and the demo.
+{lib, ...}: let
+  recovery = import ../../module {inherit lib;};
+  vaultExample = ../../examples/vault-and-repository/recovery.nix;
+  folderExample = ../../examples/folder/recovery.nix;
 in {
-  # The program for other data: config has the shape of config.toml, access is
-  # a directory like ./access.
-  flake.lib.mkRecovery = pkgs: {
-    config ? defaults,
-    access ? ./access,
-  }:
-    pkgs.writeShellApplication {
-      name = "recovery";
-      runtimeInputs = with pkgs; [age git openssl restic sqlite ssss vaultwarden];
-      runtimeEnv = {
-        PYTHONPATH = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "py") ./recovery;
-        };
-        # A fresh system may have no certificates where restic looks.
-        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-      };
-      text = ''
-        exec ${lib.getExe pkgs.python3} -B -m recovery \
-          --config ${pkgs.writeText "recovery.json" (builtins.toJSON config)} \
-          --access ${access} \
-          --web-vault ${pkgs.vaultwarden.webvault}/share/vaultwarden/vault "$@"
-      '';
-      meta = {
-        description = "Opens the password vault and the repository from the backup";
-        license = lib.licenses.mit;
-      };
-    };
-
   perSystem = {pkgs, ...}: let
-    recovery = mkRecovery pkgs {};
+    mkRecovery = recovery.mkRecovery pkgs;
+    vault = mkRecovery vaultExample;
+    folder = mkRecovery folderExample;
 
+    # Backups that the access data of the examples open.
     backups =
       pkgs.runCommand "recovery-test-backups" {
         nativeBuildInputs = with pkgs; [age curl git nodejs restic sqlite ssss vaultwarden];
         testdata = lib.fileset.toSource {
           root = ./testdata;
-          fileset = lib.fileset.unions [./testdata/account.mjs ./testdata/fixture.sh ./testdata/register.mjs ./testdata/shares.txt];
+          fileset = lib.fileset.unions [
+            ./testdata/account.mjs
+            ./testdata/fixture.sh
+            ./testdata/folder-shares.txt
+            ./testdata/register.mjs
+            ./testdata/shares.txt
+          ];
         };
-        access = ./access;
+        vaultAccess = ../../examples/vault-and-repository/access;
+        folderAccess = ../../examples/folder/access;
       } ''
         export HOME=$TMPDIR
         set -o pipefail
         source $testdata/fixture.sh
       '';
 
-    # The program on the test backups, with some values replaced.
-    withBackups = changes:
-      mkRecovery pkgs {
-        config = lib.recursiveUpdate defaults (lib.recursiveUpdate {
-            vault.repository = "${backups}/vault";
-            git = {
-              repository = "${backups}/git";
-              # The test repository keeps its date.
-              max_age_days = 100000;
-            };
-          }
-          changes);
+    # The examples on the test backups, with some values changed.
+    withVault = change:
+      mkRecovery {
+        imports = [vaultExample change];
+        backups.vault.repository = lib.mkOverride 900 "${backups}/vault";
+        backups.git.repository = lib.mkOverride 900 "${backups}/git";
       };
+    withFolder = change:
+      mkRecovery {
+        imports = [folderExample change];
+        backups.photos.repository = lib.mkOverride 900 "${backups}/photos";
+      };
+    # The commit in the test repository keeps its date.
+    anyAge.guide = lib.mkForce (map (step:
+        lib.recursiveUpdate step (lib.optionalAttrs (step ? git) {git.maxAgeDays = null;}))
+      (import vaultExample {inherit lib;}).guide);
 
-    programs = lib.mapAttrs (_: changes: lib.getExe (withBackups changes)) {
-      current = {};
-      outdated.git.max_age_days = 2;
-      unreachable.vault.repository = "s3:https://127.0.0.1:1/bucket/vault-host";
-      denied.vault.repository = "${backups}/git";
-      over_s3 = {
-        vault.repository = "s3:http://127.0.0.1:9000/backups/vault";
-        git.repository = "s3:http://127.0.0.1:9000/backups/git";
+    splits = lib.mapAttrs (_: made: lib.getExe made.split) {
+      split = vault;
+      split_folder = folder;
+      split_post_quantum = withFolder {
+        shares = {
+          keyType = "post-quantum";
+          threshold = lib.mkForce 11;
+          total = lib.mkForce 12;
+        };
       };
-      no_repository.git.repository = "${backups}/none";
+    };
+    programs = lib.mapAttrs (_: made: lib.getExe made.recovery) {
+      current = withVault anyAge;
+      outdated = withVault {};
+      unreachable = withVault {
+        imports = [anyAge];
+        backups.vault.repository = "s3:https://127.0.0.1:1/bucket/vault-host";
+      };
+      denied = withVault {backups.vault.repository = "${backups}/git";};
+      over_s3 = withVault {
+        imports = [anyAge];
+        backups.vault.repository = "s3:http://127.0.0.1:9000/backups/vault";
+        backups.git.repository = "s3:http://127.0.0.1:9000/backups/git";
+      };
+      no_repository = withVault {backups.git.repository = "${backups}/none";};
+      photos = withFolder {};
+      steps = withFolder (import ../../module/tests/steps.nix {inherit lib pkgs;});
     };
 
     testsIn = file:
       map (line: lib.head (builtins.match "def (test_[a-z0-9_]+).*" line))
       (lib.filter (lib.hasPrefix "def test_") (lib.splitString "\n" (builtins.readFile file)));
-    tests = testsIn ./testdata/test_recovery.py ++ testsIn ./testdata/test_styled.py;
+    tests = lib.concatMap testsIn [
+      ./testdata/test_folder.py
+      ./testdata/test_recovery.py
+      ./testdata/test_split.py
+      ./testdata/test_styled.py
+    ];
     runTest = name:
       pkgs.runCommand "recovery-${name}" (programs
+        // splits
         // {
           inherit backups;
-          nativeBuildInputs = [(pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte ps.pytest])) pkgs.nodejs pkgs.procps pkgs.rclone];
+          nativeBuildInputs = [
+            (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte ps.pytest]))
+            pkgs.age
+            pkgs.nodejs
+            pkgs.procps
+            pkgs.rclone
+            pkgs.ssss
+          ];
         }) ''
         export HOME=$TMPDIR/home
         mkdir $HOME
@@ -95,6 +107,69 @@ in {
         python -m pytest -q -p no:cacheprovider -k '${name}'
         touch $out
       '';
+
+    # docs/options.md
+    optionsDoc = let
+      inherit (pkgs.nixosOptionsDoc {options = removeAttrs (recovery.evaluate {}).options ["_module"];}) optionsNix;
+      value = option: name:
+        lib.optionalString (option ? ${name}) (let
+          text = lib.trim option.${name}.text;
+          title = lib.toSentenceCase name;
+        in
+          if option.${name}._type == "literalMD"
+          then "- ${title}: ${text}\n"
+          else if lib.hasInfix "\n" text
+          then "- ${title}:\n\n  ```nix\n  ${lib.replaceStrings ["\n"] ["\n  "] text}\n  ```\n"
+          else "- ${title}: `${text}`\n");
+      # The options that every kind of step has appear once.
+      repeated = name: let
+        parts = lib.splitString "." name;
+      in
+        lib.hasPrefix "guide." name
+        && lib.length parts == 4
+        && lib.elemAt parts 2 != "restore"
+        && lib.elem (lib.last parts) ["id" "title" "intro" "greeting" "waiting" "help" "optional"];
+      section = name: option: ''
+        ## `${name}`
+
+        ${lib.trim option.description}
+
+        - Type: ${option.type}
+        ${value option "default"}${value option "example"}
+      '';
+    in
+      pkgs.writeText "options.md" (lib.trim ''
+        # Options
+
+        Generated from `module/options.nix` by `just options`. An option without
+        a default has to be set. `id`, `title`, `intro`, `greeting`, `waiting`,
+        `help` and `optional` exist for every kind of step and are described at
+        `restore`; `optional` defaults to true for `git`.
+
+        ${lib.concatStrings (lib.mapAttrsToList section (lib.filterAttrs (name: _: !repeated name) optionsNix))}''
+      + "\n");
+
+    wrong = import ../../module/tests/wrong.nix {inherit lib pkgs recovery folderExample;};
+    configurationChecks = {
+      options-documented = pkgs.runCommand "recovery-options-documented" {} ''
+        diff -u ${../../docs/options.md} ${optionsDoc} || {
+          echo "docs/options.md is outdated, run: just options" >&2
+          exit 1
+        }
+        touch $out
+      '';
+      # Who has no vault and no repository downloads no tools for them.
+      small-closure = pkgs.runCommand "recovery-small-closure" {} ''
+        ! grep -E -- '-(vaultwarden|git-[0-9]|sqlite-[0-9.]+-bin)' ${pkgs.closureInfo {rootPaths = [folder.recovery];}}/store-paths
+        grep -qE -- '-vaultwarden' ${pkgs.closureInfo {rootPaths = [vault.recovery];}}/store-paths
+        touch $out
+      '';
+      wrong-configurations = pkgs.runCommand "recovery-wrong-configurations" {} (
+        if wrong == []
+        then "touch $out"
+        else "printf '%s\\n' ${lib.escapeShellArgs wrong} >&2; exit 1"
+      );
+    };
     demoTools = [
       (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte]))
       pkgs.asciinema
@@ -128,12 +203,13 @@ in {
         touch $out
       '';
     };
-    checks = demoChecks // lib.listToAttrs (map (name: lib.nameValuePair name (runTest name)) tests);
+    checks = demoChecks // configurationChecks // lib.listToAttrs (map (name: lib.nameValuePair name (runTest name)) tests);
   in {
     packages =
       {
-        inherit recovery;
-        default = recovery;
+        inherit (vault) recovery split;
+        default = vault.recovery;
+        options-doc = optionsDoc;
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         demo-recording = recording;

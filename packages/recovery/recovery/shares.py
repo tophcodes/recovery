@@ -1,6 +1,9 @@
 """Reading one share, line by line as it is printed on its card."""
 
 import re
+import subprocess
+
+from .texts import Texts
 
 
 class ShareError(Exception):
@@ -10,8 +13,10 @@ class ShareError(Exception):
 class Share:
     """Collects the lines of one card until all digits are there."""
 
-    def __init__(self, digits: int):
+    def __init__(self, label: str, digits: int, texts: Texts):
+        self.label = label
         self.expected = digits
+        self.texts = texts
         self.number = None
         self.digits = ""
 
@@ -27,25 +32,34 @@ class Share:
         line = re.sub(r"\s", "", line).lower()
         number = self.number
         if number is None:
-            start = re.match(r"(?:breakglass-)?([1-9])-", line)
+            start = re.match(rf"(?:{re.escape(self.label)}-)?0?([1-9][0-9]?)-", line)
             if not start:
-                raise ShareError(
-                    "Die erste Zeile beginnt mit breakglass, Strich, Nummer, Strich."
-                )
+                raise ShareError(self.texts("share_first_line", label=self.label))
             number = int(start[1])
             line = line[start.end() :]
         wrong = re.search(r"[^0-9a-f]", line)
         if wrong:
-            raise ShareError(
-                f"Das {wrong.start() + 1}. Zeichen gibt es auf der Karte nicht. "
-                "Es gibt nur Ziffern und die Buchstaben a bis f."
-            )
+            raise ShareError(self.texts("share_character", place=wrong.start() + 1))
         if len(line) > self.missing:
             raise ShareError(
-                f"Das sind {len(line) - self.missing} Zeichen zu viel für diese Karte."
+                self.texts("share_too_long", count=len(line) - self.missing)
             )
         self.number = number
         self.digits += line
 
     def __str__(self) -> str:
         return f"{self.number}-{self.digits}"
+
+
+def combine(shares: list[str]) -> str | None:
+    """The key, or None. The shares go through a pipe and into no file."""
+    done = subprocess.run(
+        ["ssss-combine", "-t", str(len(shares)), "-q"],
+        check=False,
+        input="".join(share + "\n" for share in shares).encode(),
+        capture_output=True,
+    )
+    lines = done.stdout.decode("ascii", "replace").strip().splitlines()
+    if lines and re.fullmatch(r"AGE-SECRET-KEY-[0-9A-Z-]+", lines[-1]):
+        return lines[-1]
+    return None

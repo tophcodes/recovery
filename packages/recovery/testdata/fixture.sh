@@ -1,11 +1,11 @@
 # shellcheck shell=bash
 # Builds the backups the tests restore: a vault with one entry and a second
-# factor, a current and an outdated repository. Decrypts the passwords with
+# factor, a repository and a folder. Decrypts the passwords with
 # the test shares, so the access data and the backups belong together.
-: "${out:?}" "${testdata:?}" "${access:?}"
-mkdir -p "$out" src/{vault,git} work
+: "${out:?}" "${testdata:?}" "${vaultAccess:?}" "${folderAccess:?}"
+mkdir -p "$out" src/{vault,git,photos} work
 head -n 3 "$testdata/shares.txt" | ssss-combine -t 3 -q >key
-opened() { age -d -i key "$access/$1.age"; }
+head -n 2 "$testdata/folder-shares.txt" | ssss-combine -t 2 -q >folder-key
 
 vault=src/vault/var/lib/vaultwarden
 mkdir -p "$vault/backup"
@@ -35,8 +35,15 @@ mkdir -p "$(dirname "$git")"
 git clone -q --bare work "$git"
 
 export RESTIC_CACHE_DIR=$PWD/cache
-for name in vault git; do
-  opened "$name" >password
-  restic init -q -r "$out/$name" -p password
-  (cd "src/$name" && restic backup -q -r "$out/$name" -p "$OLDPWD/password" --host "$name-host" --tag host-paths var)
-done
+backup() { # NAME KEY ACCESS HOST TAG
+  age -d -i "$2" "$3/$1.age" >password
+  restic init -q -r "$out/$1" -p password
+  (cd "src/$1" && restic backup -q -r "$out/$1" -p "$OLDPWD/password" --host "$4" --tag "$5" --time "2026-01-02 12:00:00" ./*)
+}
+backup vault key "$vaultAccess" vault-host host-paths
+backup git key "$vaultAccess" git-host host-paths
+
+mkdir -p src/photos/home/someone/photos/2025
+echo "a note" >src/photos/home/someone/photos/note.txt
+echo "a picture" >src/photos/home/someone/photos/2025/one.jpg
+backup photos folder-key "$folderAccess" laptop any

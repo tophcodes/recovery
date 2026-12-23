@@ -13,6 +13,9 @@ class Screen:
         self.page = pyte.Screen(80, 24)
         self.stream = pyte.Stream(self.page)
         self.raw = ""
+        self.card = "Karte {} von 3"
+        self.typed = "{} Zeichen in dieser Zeile"
+        self.last = 3
         # Gets everything the program writes, for a recording.
         self.copy = copy
         self.child = pexpect.spawn(
@@ -58,10 +61,11 @@ class Screen:
                 self.watch(pause)
 
     def types_share(self, position: int, share: str, pause: float = 0) -> None:
-        self.sees(f"Karte {position} von 3")
+        self.sees(self.card.format(position))
         for line in printed_lines(share):
             self.types(line, pause)
-            self.sees(f"{len(line)} Zeichen in dieser Zeile")
+            self.sees(self.typed.format(len(line)))
             self.types("\r")
             self.watch(pause * 10)
-            self.sees(" 0 Zeichen in dieser Zeile") if position < 3 else None
+            if position < self.last:
+                self.sees(self.typed.format(" 0"))

@@ -11,6 +11,7 @@ import pexpect
 HERE = Path(__file__).parent
 SHARES = (HERE / "shares.txt").read_text().split()
 OTHER = (HERE / "other-shares.txt").read_text().split()
+FOLDER = (HERE / "folder-shares.txt").read_text().split()
 
 
 def printed_lines(share: str) -> list[str]:
@@ -21,6 +22,7 @@ def printed_lines(share: str) -> list[str]:
 class Reader:
     def __init__(self, program: str, *arguments: str, delay: float = 0, **options):
         self.log = io.StringIO()
+        self.card = "Karte {} von 3"
         self.child = pexpect.spawn(
             program,
             list(arguments),
@@ -46,7 +48,7 @@ class Reader:
 
     def shares(self, shares=None) -> None:
         for position, share in enumerate(shares or SHARES[:3], 1):
-            self.sees(f"Karte {position} von 3")
+            self.sees(self.card.format(position))
             self.types_share(share)
 
     def address(self) -> str:

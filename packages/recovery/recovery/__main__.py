@@ -6,10 +6,12 @@ import sys
 from pathlib import Path
 
 from .core import Problem, Recovery, default_directory
-from .flow import STEPS, Flow
+from .flow import Flow, step_titles
 from .keyboard import Keyboard
 from .plain import Plain
+from .soot import Sprites
 from .styled import COLUMNS, LINES, Styled
+from .texts import Texts
 
 
 def speaks_utf8() -> bool:
@@ -29,28 +31,28 @@ def fits_styled() -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="recovery")
+    # The configuration comes first, because it holds the words of the help.
+    parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--config", type=Path, required=True, help=argparse.SUPPRESS)
+    config = json.loads(parser.parse_known_args()[0].config.read_text())
+    shares = config["shares"]
+    texts = Texts(config["texts"], threshold=shares["threshold"], total=shares["total"])
+    parser = argparse.ArgumentParser(prog=config["name"], parents=[parser])
     parser.add_argument("--access", type=Path, required=True, help=argparse.SUPPRESS)
-    parser.add_argument("--web-vault", type=Path, required=True, help=argparse.SUPPRESS)
     parser.add_argument(
-        "--directory", type=Path, default=default_directory(), help="Arbeitsordner"
+        "--directory",
+        type=Path,
+        default=default_directory(config["name"]),
+        help=texts("help_directory"),
     )
-    parser.add_argument(
-        "--plain", action="store_true", help="schlichte Anzeige, Zeile für Zeile"
-    )
+    parser.add_argument("--plain", action="store_true", help=texts("help_plain"))
     options = parser.parse_args()
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("Bitte starte das Programm direkt in einem Terminal.", file=sys.stderr)
+        print(texts("terminal_needed"), file=sys.stderr)
         return 2
 
     sys.stdout.reconfigure(encoding="utf-8")
-    core = Recovery(
-        json.loads(options.config.read_text()),
-        options.access,
-        options.web_vault,
-        options.directory,
-    )
+    core = Recovery(config, texts, options.access, options.directory)
 
     # A closed window must not leave the vault running.
     def leave(*_):
@@ -59,10 +61,15 @@ def main() -> int:
     signal.signal(signal.SIGHUP, leave)
     signal.signal(signal.SIGTERM, leave)
 
+    steps = step_titles(config, texts)
     with Keyboard() as keyboard:
-        plain = Plain(keyboard, STEPS, ascii_only=not speaks_utf8())
-        ui = plain if options.plain or not fits_styled() else Styled(keyboard, STEPS)
-        flow = Flow(core, ui)
+        plain = Plain(keyboard, texts, steps, ascii_only=not speaks_utf8())
+        ui = plain
+        if not options.plain and fits_styled():
+            wanted = config["sprites"]
+            sprites = Sprites(wanted["frames"]) if wanted["enable"] else None
+            ui = Styled(keyboard, texts, steps, config["title"], sprites)
+        flow = Flow(config, texts, core, ui)
         code, problem = 0, None
         try:
             flow.run()
@@ -70,7 +77,7 @@ def main() -> int:
             code, problem = 1, raised
         except KeyboardInterrupt:
             code = 130
-            flow.farewell = "Abgebrochen. Beim nächsten Start geht es hier weiter."
+            flow.farewell = texts("interrupted")
         finally:
             core.stop_vault()
             ui.close()
