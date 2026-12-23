@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 from .keyboard import Keyboard
@@ -33,6 +34,7 @@ class Failed(Exception):
 class Ceremony:
     def __init__(self, config: dict, texts: Texts, ui: Plain, cards: Path | None):
         self.shares = config["shares"]
+        self.typst = config["typst"]
         self.texts = texts
         self.ui = ui
         self.cards = cards
@@ -53,13 +55,10 @@ class Ceremony:
         shares = self.split(key)
         tests = self.test(key, recipient, shares)
         ui.say(texts("split_checked", count=tests))
-        cards = [
-            self.card(number, share, set_id) for number, share in enumerate(shares, 1)
-        ]
         if self.cards:
-            self.print_cards(cards)
+            self.print_cards(shares, set_id)
         else:
-            self.show_cards(cards)
+            self.show_cards([self.card(*card, set_id) for card in enumerate(shares, 1)])
         ui.say(texts("split_done", id=set_id))
         ui.say(texts("split_recipient"))
         ui.show(recipient)
@@ -169,14 +168,33 @@ class Ceremony:
             sys.stdout.write("\x1b[2J\x1b[H\x1b[?1049l")
             sys.stdout.flush()
 
-    def print_cards(self, cards: list[str]) -> None:
+    def page(self, number: int, share: str, set_id: str) -> str:
+        """The Typst source of a card. It goes in by a pipe, since other
+        programs can read arguments."""
+        texts, checked = self.texts, self.shares["checkCharacters"]
+        card = {
+            "number": number,
+            "title": texts("split_card", number=number),
+            "scheme": texts("split_card_scheme", id=set_id),
+            "share": printed(self.shares, share),
+            "note": texts("split_card_check") if checked else "",
+            "text": self.shares["cardText"],
+            "id": set_id,
+            "date": time.strftime(texts("paper_date")),
+        }
+        data = json.dumps(card, ensure_ascii=False)
+        data = data.replace("\\", "\\\\").replace('"', '\\"')
+        return f'#import "/share.typ": card\n#card(json(bytes("{data}")))\n'
+
+    def print_cards(self, shares: list[str], set_id: str) -> None:
         ui, texts = self.ui, self.texts
         self.cards.mkdir(mode=0o700)
         try:
-            for number, card in enumerate(cards, 1):
-                path = self.cards / f"card-{number}.txt"
+            for number, share in enumerate(shares, 1):
+                path = self.cards / f"card-{number:0{len(str(len(shares)))}}.pdf"
                 path.touch(mode=0o600)
-                path.write_text(card)
+                page = self.page(number, share, set_id)
+                self.tool(*self.typst, "-", str(path), text=page)
             ui.say(texts("split_printed", folder=self.cards))
             while not ui.confirm(texts("split_print_done")):
                 pass

@@ -126,13 +126,31 @@ def test_split_for_printing():
     folder = Path(reader.child.match[0])
     reader.sees("[y/n]")
     cards = sorted(folder.iterdir())
-    assert [card.name for card in cards] == ["card-1.txt", "card-2.txt", "card-3.txt"]
+    assert [card.name for card in cards] == ["card-1.pdf", "card-2.pdf", "card-3.pdf"]
     assert folder.stat().st_mode & 0o777 == 0o700
-    shares = [share_on(card.read_text(), "spare") for card in cards]
+    assert all(card.stat().st_mode & 0o777 == 0o600 for card in cards)
+    # Without the black bar on the left.
+    crop = ["-layout", "-x", "125", "-y", "0", "-W", "470", "-H", "842"]
+    pages = [
+        subprocess.run(
+            ["pdftotext", *crop, str(card), "-"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for card in cards
+    ]
+    assert all(page.count("\f") == 1 for page in pages)
+    assert "CARD 2 OF 3" in pages[1]
+    # The same on all cards of a set.
+    ids = {re.search("id: ([0-9a-f]{8})", page)[1] for page in pages}
+    assert len(ids) == 1
+    shares = [share_on(re.sub("(?m)^ +", "", page), "spare") for page in pages]
     assert combine(shares[:2]) == combine(shares[1:])
     reader.types("y")
     assert reader.ends() == 0
     assert not folder.exists()
+    assert not left_behind([printed_lines(share)[1] for share in shares])
     assert not any(printed_lines(share)[1] in reader.output() for share in shares)
 
 
