@@ -15,6 +15,15 @@ a text, ask a question, or run a program of yours. It only reads the backups.
 
 ![The program with test data](docs/demo.gif)
 
+The same texts also make a binder for the shelf: printed handbooks, and envelopes
+for the people who open them.
+
+| Envelope | Card |
+|---|---|
+| ![Outside of an envelope with a title, a reader and a rule](docs/binder-envelope.png) | ![A card with four numbered steps, commands and a warning](docs/binder-card.png) |
+
+[docs/binder.pdf](docs/binder.pdf) shows a whole example.
+
 `nix run .#demo` in this repository runs it on test backups. Where the program
 asks for the shares, the demo offers test cards: Space selects one, Enter fills
 the box with them. The demo is a program of its own. The one you build contains
@@ -108,50 +117,99 @@ message.
 }
 ```
 
-That is enough for one scenario, the recovery. More of them are data too:
+That is enough for one scenario, the recovery. More of them are data too, see the
+next section.
+
+- The flake-parts module `flakeModules.default` takes this as
+  `perSystem.recovery` and adds the packages `recovery` and `split`, and
+  `binder` if there is something to print.
+- `lib.mkRecovery pkgs ./recovery.nix` gives a set with the same packages.
+  `lib.evaluate ./recovery.nix` gives the values alone, such as the identifiers.
+- `examples/` holds three complete configurations that the tests run: a vault
+  with a repository and a second scenario in German, a single folder in English,
+  and a binder for that folder with its cards as TOML files.
+- Programs that no step needs are not downloaded.
+
+## Cards for screen and paper
+
+A card is a room of the program and a page of a handbook. You write it once, as a
+TOML file or in Nix:
+
+```toml
+# binder/cards/A-02.toml
+title = "Fetch the photos from the backup"
+shortTitle = "Fetch photos"
+index = ["Backup"]
+run = "photos"
+needs = ["two share cards"]
+helper = "someone who has restored a backup before"
+
+[[steps]]
+text = "Fetch the newest backup into an empty folder."
+command = "restic -r @photos.repository@ restore latest --target photos"
+warning = "restic overwrites files of the same name in the folder."
+
+[[exits]]
+label = "The folder has pictures in it"
+card = "A-03"
+```
 
 ```nix
 {
-  scenarios = [
-    { id = "recovery"; title = "Everything is gone"; start = "ready"; }
-    { id = "power"; title = "No power"; start = "P-01"; }
-  ];
-  rooms."P-01" = {
-    title = "Look around";
-    text = "Do the neighbours have light?";
-    exits = [
-      { label = "Yes"; to = "P-02"; }
-      { label = "No"; to = "P-03"; }
-    ];
+  cardFiles = ./binder; # cards/, scenarios/, handbooks.toml, numbers.toml
+  facts.photos.repository = "s3:https://backup.example.org/photos";
+  handbooks.A.title = "Photos";
+
+  # The same in Nix. Both ways add up.
+  cards."A-03" = { title = "Look at them"; index = [ "Photos" ]; end = true; };
+  numbers."A-03" = "used";
+  scenarios.photos = {
+    title = "Photos gone";
+    first = "A-02";
+    reader = "whoever holds a share card";
+    openWhen = "the computer with the photos is gone.";
   };
-  rooms."P-02" = {
-    title = "Fuses";
-    checklist = true;
-    steps = [ { text = "Unplug the last device."; } { text = "Push the switch up."; } ];
-    exits = [ { label = "Still dark"; to = "P-03"; } ];
-    end = true;
-  };
-  rooms."P-03" = { title = "Wait"; end = true; };
 }
 ```
 
-The recovery starts in the room `ready`. The build fails when an exit leads
-nowhere, when no scenario reaches a room or a step of the guide, or when a room
-has no way to one with `end = true`.
+- **Scenarios** lead through the cards, starting at `first`. The recovery itself
+  has the cards `ready`, `shares`, `access`, the steps of the guide and `menu`.
+  Scenarios of your own replace the built-in one, so name one that starts in
+  `ready` or reaches a card with `run`.
+- **`run`** lets the program do on the screen what the printed steps do by hand.
+- **Handbooks** have one letter and print all cards whose number starts with it.
+  A card with another kind of `id` only exists on the screen.
+- **An envelope** belongs to a scenario with a `reader`. It has an outside, an
+  information sheet (`pamphlet`) and a letter that names the first card.
+- **Other kinds of cards**: `answer` explains something, `maintenance` returns
+  every so many days and gets boxes to tick, `checklist` has boxes too.
+- **Facts** such as `@photos.repository@` come from your configuration, so a card
+  never shows an old address.
 
-- The flake-parts module `flakeModules.default` takes this as
-  `perSystem.recovery` and adds the packages `recovery` and `split`.
-- `lib.mkRecovery pkgs ./recovery.nix` gives a set with the same two packages.
-- `examples/` holds two complete configurations that the tests run: a vault with
-  a repository and a second scenario in German, and a single folder in English.
-- Programs that no step needs are not downloaded.
+The build fails with a message when an exit leads nowhere, when a card is a dead
+end or out of reach, when a sprite stands beside a warning, when a text names a
+card that does not exist, or when a number is used again. `numbers` keeps the
+numbers of removed cards, because old paper may still name them.
 
-## The cards
+`nix run .#binder -- DIRECTORY` prints one PDF file per handbook and three per
+envelope: outside, sheet and letter. The pages are black and white without any
+grey. `texts.paper_*` holds all labels and file names, `binder.fonts` the fonts.
+
+Every part carries an identifier of eight digits. It follows what the part says:
+its cards, the facts on them, its title. Layout, fonts, labels, index terms and
+tools do not change it. `binder.identifiers` lists the current ones, and a part on
+paper with another one is outdated. `binder.extraParts` gives other sheets an
+identifier too, for example one with encrypted files.
+
+Try it with `just demo-binder` and `just print /tmp/binder`.
+
+## The share cards
 
 `split` makes a new age key, splits it with ssss, rebuilds it from the shares to
 test them (every combination, up to 200), and shows each card once. Key and
-shares only pass through memory. `split --print` puts one file per card into
-`/dev/shm`, waits until you have printed them, and deletes them. It refuses on a
+shares only pass through memory. `split --print` puts one PDF file per card into
+`/dev/shm`, in the look of the binder, waits until you have printed them, and
+deletes them. The file goes through Typst, which gets the share by a pipe. It refuses on a
 system without that directory, such as macOS.
 
 A line on a card looks like this:
@@ -233,9 +291,16 @@ demo again, `just options` writes the option reference. In
 the rooms with any display that has the methods of `plain.py`. All words lie in
 `module/texts/`.
 
-Planned: a second library for printed instructions, with a card format, page
-templates and a sprite generator. Every room and every step of the guide has an
-`id`, so that a card can refer to it.
+`packages/recovery/paper/` holds the Typst templates and the sprites for paper.
+They never enter the closure of the recovery program. The sprites are drawn
+twice, because one drawing consists of characters and moves, and the other of
+curves in SVG. Both read their arms and expressions from `recovery/poses.json`,
+and in both the `id` of the card decides the fur.
+
+`just sample` prints the example in `docs/` again.
+
+Planned: a page with the index and the table of the current identifiers, and a
+log to sign after a check. The index terms are in the card format already.
 
 ## License
 

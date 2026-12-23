@@ -14,6 +14,18 @@ test:
 demo *args:
     nix run .#demo -- {{ args }}
 
+# play the example binder with throwaway data
+demo-binder *args:
+    nix run .#demo-binder -- {{ args }}
+
+# print the example binder as PDF files
+print directory:
+    nix run .#binder -- {{ directory }}
+
+# print the sample in docs/ again
+sample:
+    install -m 644 "$(nix build --no-link --print-out-paths .#binder-sample)"/* docs/
+
 # record the demo again, into docs/
 record:
     install -m 644 "$(nix build --no-link --print-out-paths .#demo-recording)"/demo.* docs/

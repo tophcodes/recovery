@@ -26,4 +26,9 @@
       };
     }
   ];
+
+  # Own instructions, for the screen and for a printed binder. Fill the folder as
+  # in https://github.com/tophcodes/recovery/tree/main/examples/binder/binder
+  # and `nix run .#binder -- printed` makes the PDF files.
+  # cardFiles = ./binder;
 }
