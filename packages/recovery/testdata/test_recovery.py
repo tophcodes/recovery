@@ -8,8 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-import pytest
-from driver import FOLDER, OTHER, SHARES, Reader, login
+from driver import FOLDER, OTHER, SHARES, Reader, login, printed_lines
 
 
 def start(which: str = "current", **options) -> Reader:
@@ -33,6 +32,19 @@ def no_share_in(text: str) -> None:
         digits = share.split("-")[2]
         for at in range(len(digits) - 12):
             assert digits[at : at + 12] not in text
+
+
+def in_files(shares: list[str]) -> list[Path]:
+    """Files that hold a part of a share, apart from the test data."""
+    parts = [line for share in shares for line in printed_lines(share)[1:-1]]
+    parts += [part.replace(" ", "") for part in parts]
+    found = []
+    for top in (os.environ["TMPDIR"], os.environ["HOME"], "/dev/shm"):
+        for path in Path(top).rglob("*"):
+            if path.is_file() and path.parent != Path.cwd():
+                text = path.read_text("latin1")
+                found += [path for part in parts if part in text]
+    return found
 
 
 def test_whole_way():
@@ -61,70 +73,103 @@ def test_whole_way():
     assert login(address) == "Probe-Eintrag: geheim-1"
     reader.types("6")
     reader.sees("Alles davon löschen?")
+    assert not in_files(SHARES)
     reader.types("j")
     reader.sees("Gelöscht.")
     assert reader.ends() == 0
     assert not work().exists()
     assert subprocess.run(["pgrep", "-x", "vaultwarden"], check=False).returncode == 1
-    no_share_in(reader.output())
+    assert not in_files(SHARES)
+    # The shares show while they are typed, and nothing repeats them later.
+    no_share_in(reader.output().split("Der Schlüssel ist da.")[1])
+    assert "AGE-SECRET" not in reader.output()
 
 
 def test_mistyped_share():
+    """A single line can be corrected, at once and after a failed combine."""
     reader = begin()
-    reader.sees("Karte 1 von 3:")
-    reader.types("breakglass-1-12g4")
-    reader.sees("3. Zeichen gibt es auf der Karte nicht")
-    reader.types("irgendwas")
-    reader.sees("beginnt mit breakglass")
-    reader.types_share(SHARES[0])
-    reader.sees("Karte 2 von 3:")
-    reader.types(SHARES[0][:27])
-    reader.sees("hast du schon eingegeben")
-    # A line too long, then a card started over.
-    reader.types(SHARES[1][:27])
-    reader.sees("noch 134 Zeichen")
-    reader.types("a" * 135)
-    reader.sees("1 Zeichen zu viel")
-    reader.types("neu")
-    swapped = SHARES[1][:-1] + ("0" if SHARES[1][-1] != "0" else "1")
-    reader.sees("Karte 2 von 3:")
-    reader.types_share(swapped)
-    reader.sees("Karte 3 von 3:")
-    # Pasted in one piece, with spaces and capitals.
-    reader.types(SHARES[2].upper().replace("A", "A "))
+    reader.sees("Karte 1 von 3")
+    first = printed_lines(SHARES[0])
+    reader.types("9")
+    reader.sees("Diese Nummer gibt es nicht.")
+    reader.types(first[0])
+    reader.sees("Zeile 1 von 7:")
+    reader.types(first[1][:-1])
+    reader.sees("Zeile 1 hat 23 Zeichen, auf der Karte sind es 24.")
+    reader.types("g" + first[1][1:])
+    reader.sees("Zeile 1, Zeichen 1 gibt es auf keiner Karte.")
+    for line in first[1:]:
+        reader.types(line.upper())
+    reader.sees("Stimmt alles?")
+    reader.types("")
+    reader.sees("Karte 2 von 3")
+    reader.types("1")
+    reader.sees("Karte Nummer 1 hast du schon eingegeben.")
+    lines = printed_lines(SHARES[1])
+    wrong = ("0" if lines[3][0] != "0" else "1") + lines[3][1:]
+    for line in (*lines[:3], wrong, *lines[4:]):
+        reader.types(line)
+    reader.sees("Stimmt alles?")
+    # Another line gets typed again without the rest.
+    reader.types("5")
+    reader.sees("Zeile 5 von 7:")
+    reader.types(lines[5])
+    reader.sees("Stimmt alles?")
+    reader.types("")
+    reader.shares_from(3, [SHARES[2]])
     reader.sees("ergeben keinen Schlüssel")
-    reader.sees("Welche noch einmal?")
+    reader.sees("Welche Karte ansehen? 1, 2, 3 oder Enter für alle:")
     reader.types("2")
-    reader.sees("Karte 2 von 3:")
-    reader.types_share(SHARES[1])
+    # The card comes back with its content.
+    reader.sees(f"3 {wrong}")
+    reader.sees("Stimmt alles?")
+    reader.types("3")
+    reader.sees("Zeile 3 von 7:")
+    reader.types(lines[3])
+    reader.sees("Stimmt alles?")
+    reader.types("")
     reader.sees("Der Schlüssel ist da.")
     reader.address()
-    no_share_in(reader.output())
+    text = " ".join(reader.output().split())
+    assert text.count("Diese schlichte Anzeige löscht nicht, was du tippst.") == 1
+    assert text.count("Schaut niemand zu") == 1
+    assert "AGE-SECRET" not in reader.output()
+
+
+def test_start_a_card_over():
+    reader = begin()
+    reader.sees("Karte 1 von 3")
+    # Pasted in one piece, with spaces and capitals.
+    reader.types(SHARES[3].upper().replace("A", "A "))
+    reader.sees("Stimmt alles?")
+    reader.types("neu")
+    reader.sees("Nummer der Karte")
+    reader.types(SHARES[0])
+    reader.sees("Stimmt alles?")
+    reader.types("")
+    reader.shares_from(2, SHARES[1:3])
+    reader.address()
 
 
 def test_shares_of_another_set():
     reader = begin()
     reader.shares([*SHARES[:2], OTHER[2]])
     reader.sees("ergeben keinen Schlüssel")
+    # All of them open again, and two become cards of the other set.
     reader.types("")
-    reader.shares(OTHER[:3])
+    for position, share in enumerate(OTHER[:2], 1):
+        reader.sees(reader.card.format(position))
+        reader.sees("Stimmt alles?")
+        reader.types("neu")
+        reader.types_share(share)
+    reader.sees(reader.card.format(3))
+    reader.sees("Stimmt alles?")
+    reader.types("")
     reader.sees("passt nicht zu diesem Programm")
     reader.sees("Andere Karten eingeben?")
     reader.types("j")
     reader.shares(SHARES[3:])
     reader.address()
-    no_share_in(reader.output())
-
-
-def test_pasted_at_once():
-    """Three shares and a surplus one arrive together, between the questions."""
-    reader = begin()
-    reader.sees("Karte 1 von 3:")
-    reader.child.send("\r".join(SHARES[:4]) + "\r")
-    reader.address()
-    no_share_in(reader.output())
-    with pytest.raises(AssertionError):
-        no_share_in(SHARES[3])
 
 
 def test_unreachable_backup():

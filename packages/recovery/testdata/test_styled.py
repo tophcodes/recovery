@@ -1,19 +1,34 @@
 """The styled display on 80 by 24, and when the plain one takes its place."""
 
+import json
 import os
 import re
+import signal
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
-from driver import SHARES
+from driver import SHARES, printed_lines
 from screen import Screen
-from test_recovery import no_share_in, work
+from test_recovery import in_files, no_share_in, work
 
 SPRITE = re.compile("[\u2801-\u28ff]")
+UP, DOWN, RIGHT, LEFT = ("\x1b[" + key for key in "ABCD")
+HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
 
 
-def start(**options) -> Screen:
-    return Screen(os.environ["current"], "--directory", str(work()), **options)
+def start(which: str = "current", *arguments: str, **options) -> Screen:
+    program = os.environ[which]
+    return Screen(program, "--directory", str(work()), *arguments, **options)
+
+
+def first_card(which: str = "current", *arguments: str) -> Screen:
+    screen = start(which, *arguments)
+    screen.sees("Leg die Karten bereit.")
+    screen.types("\r")
+    screen.sees("Karte 1 von 3")
+    return screen
 
 
 def framed(screen: Screen) -> None:
@@ -26,6 +41,23 @@ def framed(screen: Screen) -> None:
     assert not lines[21].strip()
 
 
+def shown(screen: Screen, share: str) -> list[bool]:
+    """Which lines of the card the box shows."""
+    box = "\n".join(screen.box)
+    return [line in box for line in printed_lines(share)]
+
+
+def nothing_left(screen: Screen) -> None:
+    """All of it was on the second screen, which was wiped and never scrolled."""
+    before, rest = screen.raw.split("\x1b[?1049h")
+    inside, after = rest.split("\x1b[?1049l")
+    no_share_in(before + after)
+    assert "\n" not in inside
+    assert inside.endswith("\x1b[2J\x1b[H\x1b[?25h")
+    assert "\x1b[?2004l" in inside
+    assert not in_files(SHARES)
+
+
 def test_styled_pages():
     screen = start()
     screen.sees("Leg die Karten bereit.")
@@ -34,13 +66,19 @@ def test_styled_pages():
     framed(screen)
     screen.types("\r")
     for position, share in enumerate(SHARES[:3], 1):
-        screen.types_share(position, share)
+        screen.sees(f"Karte {position} von 3")
+        framed(screen)
+        # What was confirmed is gone, except for the number of the card.
         no_share_in("".join(screen.page.display))
+        if position == 3:
+            screen.sees("Schon da: Karte Nummer 1, 2")
         # No sprite and no joke beside the shares.
         assert not SPRITE.search("".join(screen.page.display))
+        screen.types_share(position, share)
     screen.sees("DER TRESOR IST OFFEN: https://localhost:")
     screen.sees("6 Beenden und aufräumen")
     framed(screen)
+    no_share_in("".join(screen.page.display))
     screen.types("4")
     screen.sees("Repository: Anzahl 1")
     screen.sees("6 Beenden und aufräumen")
@@ -53,7 +91,213 @@ def test_styled_pages():
     screen.watch(2)
     assert screen.raw.rstrip().endswith("Gelöscht.")
     assert not Path(work()).exists()
-    no_share_in(screen.raw)
+    assert "AGE-SECRET" not in screen.raw
+    nothing_left(screen)
+
+
+def test_box_looks_like_the_card():
+    screen = first_card()
+    screen.sees("Schaut niemand zu, wird kein Bildschirm geteilt?")
+    digits = SHARES[0].split("-")[2]
+    # Typed without any space, in capitals.
+    screen.types("1" + digits.upper())
+    screen.sees("Vollständig.")
+    assert shown(screen, SHARES[0]) == [True] * 8
+    assert [line.split()[-1] for line in screen.box[1:]] == ["24/24"] * 6 + ["4/4"]
+    framed(screen)
+    assert {len(line) for line in screen.box} == {screen.edge}
+    screen.types("\t")
+    screen.sees("•••• ••••")
+    assert shown(screen, SHARES[0])[1:] == [False] * 7
+    no_share_in("".join(screen.page.display))
+    screen.types("\t")
+    screen.sees(printed_lines(SHARES[0])[1])
+    # Ctrl+U empties it.
+    screen.types("\x15")
+    screen.sees("0/24")
+    no_share_in("".join(screen.page.display))
+
+
+def test_box_edited_in_the_middle():
+    screen = first_card()
+    digits = SHARES[0].split("-")[2]
+    screen.types("1" + digits[:50] + "g" + digits[50:90])
+    screen.sees("Zeile 3, Zeichen 3 gibt es auf keiner Karte.")
+    assert screen.reversed == "g"
+    # The line of the cursor has one mark, the wrong line has another.
+    assert screen.box[3].endswith("24/24!")
+    assert screen.box[4].startswith(" ▶ 4")
+    assert "!" not in screen.box[4]
+    for key in (UP, HOME, RIGHT, RIGHT):
+        screen.child.send(key)
+    screen.watch(0.5)
+    line, character = screen.under_cursor
+    assert "▶ 3" in line
+    assert character == "g"
+    # A cursor on it inverts it back, the other marks stay.
+    assert line.count("!") == 1
+    cursor = screen.page.cursor
+    assert screen.page.buffer[cursor.y][cursor.x].underscore
+    screen.child.send(DELETE)
+    screen.sees(f"Noch {148 - 90} Zeichen, weiter in Zeile 4 von 7.")
+    assert screen.reversed == ""
+    # Left and backspace take out a right one, which is then typed again.
+    screen.child.send(LEFT + "\x7f" + digits[48])
+    for key in (DOWN, DOWN, END):
+        screen.child.send(key)
+    screen.types(digits[90:])
+    screen.sees("Vollständig.")
+    assert shown(screen, SHARES[0]) == [True] * 8
+    # Enter does nothing before the card is complete.
+    screen.child.send("\x7f\r")
+    screen.sees("Noch 1 Zeichen, weiter in Zeile 7 von 7.")
+    screen.sees("Karte 1 von 3")
+
+
+def test_box_pasted_and_reopened():
+    screen = first_card()
+    screen.pastes("\n".join(printed_lines(SHARES[0])).upper())
+    screen.sees("Vollständig.")
+    screen.types("\r")
+    screen.sees("Karte 2 von 3")
+    screen.pastes(SHARES[0])
+    screen.sees("Karte Nummer 1 hast du schon eingegeben.")
+    lines = printed_lines(SHARES[1])
+    wrong = ("0" if lines[4][0] != "0" else "1") + lines[4][1:]
+    screen.pastes(" ".join([lines[0] + lines[1], *lines[2:4], wrong, *lines[5:]]))
+    screen.sees("Vollständig.")
+    screen.types("\r")
+    screen.sees("Karte 3 von 3")
+    screen.pastes(SHARES[2])
+    screen.sees("Vollständig.")
+    screen.types("\r")
+    screen.sees("ergeben keinen Schlüssel")
+    screen.sees("Welche Karte ansehen? 1, 2, 3 oder Enter für alle:")
+    no_share_in("".join(screen.page.display))
+    screen.types("2\r")
+    screen.sees("Karte 2 von 3")
+    screen.sees(wrong)
+    for key in [UP] * 3 + [HOME, DELETE, lines[4][0]]:
+        screen.child.send(key)
+    screen.sees(lines[4])
+    screen.types("\r")
+    screen.sees("DER TRESOR IST OFFEN: https://localhost:")
+    no_share_in("".join(screen.page.display))
+
+
+def test_box_scrolls():
+    """154 digits in 39 short lines, and eleven cards of a post-quantum key."""
+    screen = start("narrow")
+    screen.card, screen.full = "Card {} of 11", "Complete."
+    screen.sees("Get the cards ready.")
+    screen.types("\r")
+    screen.sees("Card 1 of 11")
+    screen.types("01" + "0123456789abcdef" * 9 + "0123456789")
+    screen.sees("Complete.")
+    assert not screen.page.display[21].strip()
+    assert screen.box[-1].startswith(" ▶39 89")
+    assert "2/2" in screen.box[-1]
+    assert len({len(line) for line in screen.box}) == 1
+    for _ in range(45):
+        screen.child.send(UP)
+    screen.sees("1 0123")
+    assert screen.box[0].startswith(" ▶ ")
+    assert "…" in "".join(line for line in screen.page.display if "╰" in line)
+    for _ in range(12):
+        screen.child.send(DOWN)
+    screen.watch(0.5)
+    assert "▶12" in screen.under_cursor[0]
+
+
+def test_box_with_a_long_key():
+    """The same lines as printed, with the last one half as long."""
+    screen = start("post_quantum")
+    screen.card, screen.full = "Card {} of 11", "Complete."
+    screen.sees("Get the cards ready.")
+    screen.types("\r")
+    for position in range(1, 11):
+        screen.types_share(
+            position, f"spare-{position:02}-{'0123456789ab' * 12}{position:010}"
+        )
+    screen.sees("Card 11 of 11")
+    screen.sees("Already here: card number 1, 2, 3, 4, 5, 6, 7, 8, 9, 10")
+    screen.types("11" + "0123456789ab" * 12 + "0123456789")
+    screen.sees("Complete.")
+    assert len(screen.box) == 8
+    assert "10/10" in screen.box[-1]
+    assert not screen.page.display[21].strip()
+
+
+@pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_nothing_left_after_a_signal(how):
+    screen = first_card()
+    screen.types(SHARES[0][len("breakglass-") : -4])
+    screen.sees("Noch 4 Zeichen")
+    if how == signal.SIGINT:
+        screen.child.send("\x03")
+    else:
+        # The wrapper of the program has replaced itself with it.
+        screen.child.kill(how)
+    screen.watch(3)
+    screen.child.expect(r".*$")
+    assert "Beim nächsten Start geht es hier weiter." in " ".join(screen.raw.split())
+    nothing_left(screen)
+
+
+def test_nothing_left_after_a_crash():
+    """A text is missing, so the program fails while it knows a share."""
+    script = Path(os.environ["current"]).read_text()
+    config = json.loads(Path(re.search(r"--config (\S+)", script)[1]).read_text())
+    del config["texts"]["share_complete"]
+    broken = Path(os.environ["TMPDIR"], "config.json")
+    broken.write_text(json.dumps(config))
+    screen = first_card("current", "--config", str(broken))
+    screen.pastes(SHARES[0])
+    screen.sees("Vollständig.")
+    screen.types("\r")
+    screen.watch(3)
+    assert "KeyError" in screen.raw
+    nothing_left(screen)
+
+
+def test_scrollback_of_a_real_terminal():
+    """tmux keeps a history, as the usual terminals do."""
+
+    def tmux(*command: str, text: str | None = None) -> str:
+        done = subprocess.run(
+            ["tmux", "-S", os.environ["TMPDIR"] + "/tmux", "-f", "/dev/null", *command],
+            input=text,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout
+
+    def sees(text: str) -> None:
+        end = time.monotonic() + 20
+        while text not in (page := tmux("capture-pane", "-p")):
+            assert time.monotonic() < end, page
+            time.sleep(0.05)
+
+    os.environ["LC_ALL"] = "C.UTF-8"
+    tmux("new-session", "-d", "-x", "80", "-y", "24", "sh")
+    program = f"{os.environ['current']} --directory {work()}"
+    tmux("send-keys", f"seq 100; {program}; echo gone", "Enter")
+    sees("Leg die Karten bereit.")
+    tmux("send-keys", "Enter")
+    sees("Karte 1 von 3")
+    tmux("load-buffer", "-", text="\n".join(printed_lines(SHARES[0])))
+    tmux("paste-buffer", "-p")
+    sees("Vollständig.")
+    sees(printed_lines(SHARES[0])[2])
+    tmux("send-keys", "C-c")
+    sees("gone")
+    # Everything: the page, the history, and the second screen if it is there.
+    everything = tmux("capture-pane", "-p", "-S", "-", "-E", "-")
+    everything += tmux("capture-pane", "-p", "-a", "-q")
+    assert "\n42\n" in everything
+    no_share_in(everything)
+    tmux("kill-server")
 
 
 @pytest.mark.parametrize(

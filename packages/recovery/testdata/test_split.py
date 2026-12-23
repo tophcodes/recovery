@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from driver import Reader
+from driver import Reader, printed_lines
 
 
 def start(which: str, *arguments: str, **options) -> Reader:
@@ -27,11 +27,13 @@ def share_on(card: str, label: str) -> str:
     """Joins the lines of a card again."""
     lines = card.replace("\r", "").split("\n")
     first = next(at for at, line in enumerate(lines) if line.startswith(f"{label}-"))
-    share = ""
-    for line in lines[first:]:
-        if not re.fullmatch(rf"({label}-)?[0-9a-f-]+", line):
+    share = lines[first]
+    for line in lines[first + 1 :]:
+        if not re.fullmatch("[0-9a-f ]+", line):
             break
-        share += line
+        share += line.replace(" ", "")
+    # The box for typing it in has the same lines and groups.
+    assert "\n".join(printed_lines(share)) in "\n".join(lines)
     return share
 
 
@@ -68,13 +70,12 @@ def ceremony(which: str, label: str, total: int, yes: str, card: str, next_: str
     assert reader.ends() == 0
     output = reader.output()
     for share in shares:
-        digits = share.split("-")[2]
-        assert output.count(digits[:12]) == 1
+        assert output.count(printed_lines(share)[1]) == 1
         assert len({len(s) for s in shares}) == 1
     # Everything secret was on the second screen, which keeps no scrollback.
     outside = output[: output.index("\x1b[?1049h")]
     outside += output[output.index("\x1b[?1049l") :]
-    assert not any(share.split("-")[2][:12] in outside for share in shares)
+    assert not any(printed_lines(share)[1] in outside for share in shares)
     assert "AGE-SECRET-KEY" not in output
     return shares, recipient
 
@@ -92,6 +93,7 @@ def test_split_round_trip():
     assert made.stdout.strip() == recipient
     assert combine(shares[:2]) != key
     needles = [key, *(share.split("-")[2][:12] for share in shares)]
+    needles += [printed_lines(share)[1] for share in shares]
     assert not left_behind(needles)
 
 
@@ -128,7 +130,7 @@ def test_split_for_printing():
     reader.types("y")
     assert reader.ends() == 0
     assert not folder.exists()
-    assert not any(share.split("-")[2][:12] in reader.output() for share in shares)
+    assert not any(printed_lines(share)[1] in reader.output() for share in shares)
 
 
 def test_split_interrupted():

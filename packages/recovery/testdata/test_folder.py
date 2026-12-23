@@ -12,6 +12,7 @@ from test_recovery import no_share_in, work
 def start(which: str) -> Reader:
     reader = Reader(os.environ[which], "--plain", "--directory", str(work()))
     reader.card = "Card {} of 2"
+    reader.check = "Is everything right?"
     return reader
 
 
@@ -20,12 +21,12 @@ def test_folder_whole_way():
     reader.sees("You need 2 share cards.")
     reader.sees("Press Enter")
     reader.types("")
-    reader.sees("Card 1 of 2:")
+    reader.sees("Number of the card, after spare:")
     # The label of these cards is another one.
     reader.types("breakglass-1-12")
-    reader.sees("starts with spare, dash")
-    for share in (FOLDER[2], FOLDER[0]):
-        reader.types_share(share)
+    reader.sees("The cards go from 1 to 3.")
+    reader.types_share(FOLDER[2])
+    reader.shares_from(2, [FOLDER[0]])
     reader.sees("Photos lies in")
     reader.sees("1 Photos: show the folder")
     reader.sees("4 Quit and clean up")
@@ -48,7 +49,7 @@ def test_folder_whole_way():
     reader.sees("Deleted.")
     assert reader.ends() == 0
     assert not work().exists()
-    no_share_in(reader.output())
+    no_share_in(reader.output().split("The key is there.")[1])
     assert "AGE-SECRET" not in reader.output()
 
 
@@ -79,7 +80,6 @@ def test_every_kind_of_step():
     reader.types("")
     reader.sees("Backup lies in")
     assert (work() / "data" / "album" / "note.txt").exists()
-    no_share_in(reader.output())
 
 
 def test_own_sprites_and_title():
@@ -89,11 +89,10 @@ def test_own_sprites_and_title():
     assert screen.page.display[0].startswith("  PHOTO RECOVERY ")
     assert "[7] Broken" in "\n".join(screen.page.display)
     screen.types("\r")
-    screen.card, screen.typed = "Card {} of 2", "{} characters typed"
-    screen.last = 2
+    screen.card, screen.full = "Card {} of 2", "Complete."
     for position, share in enumerate(FOLDER[:2], 1):
         screen.types_share(position, share)
     screen.sees("Are you alone?")
     screen.types("y")
     screen.sees("Hello from a step.")
-    no_share_in(screen.raw)
+    no_share_in(" ".join(screen.page.display))

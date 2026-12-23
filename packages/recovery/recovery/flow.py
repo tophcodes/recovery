@@ -2,7 +2,7 @@
 methods of `Plain` can run it."""
 
 from .core import Problem, Recovery, WrongKey, WrongShares, age
-from .shares import Share, ShareError
+from .shares import Card
 from .texts import Texts
 
 
@@ -55,52 +55,32 @@ class Flow:
 
     # --- shares
 
-    def read_share(self, position: int, others: list[Share]) -> Share:
-        ui, texts = self.ui, self.texts
-
-        def blank() -> Share:
-            return Share(self.shares["label"], self.shares["digits"], texts)
-
-        share = blank()
-        while not share.complete:
-            key = "share_prompt" if share.number is None else "share_prompt_more"
-            line = ui.secret(texts(key, position=position, missing=share.missing))
-            if line.strip().lower() == texts("share_restart"):
-                share = blank()
-                self.tell("share_restarted")
-                continue
-            try:
-                share.add(line)
-            except ShareError as error:
-                ui.say(str(error), texts("share_retype"))
-                continue
-            if any(share.number == other.number for other in others):
-                self.tell("share_twice", number=share.number)
-                share = blank()
-        self.tell("share_complete", number=share.number)
-        return share
+    def enter_card(self, position: int, card: Card, others: list[Card]) -> None:
+        """The reader types the card, or corrects what it already holds."""
+        card.taken = {int(other.number) for other in others}
+        self.ui.enter_card(card, self.texts("share_heading", position=position))
+        self.tell("share_complete", number=int(card.number))
 
     def read_shares(self) -> None:
         ui, texts = self.ui, self.texts
-        self.tell("share_howto", restart=texts("share_restart"))
-        shares = []
-        while len(shares) < self.shares["threshold"]:
-            shares.append(self.read_share(len(shares) + 1, shares))
+        cards = []
+        while len(cards) < self.shares["threshold"]:
+            card = Card(self.shares, texts)
+            self.enter_card(len(cards) + 1, card, cards)
+            cards.append(card)
         while True:
             try:
-                self.core.combine([str(share) for share in shares])
+                self.core.combine([str(card) for card in cards])
                 break
             except WrongShares:
                 ui.clear()
                 self.tell("shares_wrong")
                 self.tell("shares_wrong_help")
-            places = {str(share.number): at for at, share in enumerate(shares)}
-            answer = ui.ask(texts("shares_which", numbers=", ".join(places)))
-            again = [places[answer]] if answer in places else list(places.values())
-            others = [share for at, share in enumerate(shares) if at not in again]
+            numbers = [str(int(card.number)) for card in cards]
+            answer = ui.ask(texts("shares_which", numbers=", ".join(numbers)))
+            again = [numbers.index(answer)] if answer in numbers else range(len(cards))
             for at in again:
-                shares[at] = self.read_share(at + 1, others)
-                others.append(shares[at])
+                self.enter_card(at + 1, cards[at], cards[:at] + cards[at + 1 :])
         ui.clear()
         self.tell("key_ready")
 

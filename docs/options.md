@@ -338,6 +338,20 @@ Lines that `split` adds below every share. Whoever finds a card can read them.
   ]
   ```
 
+## `shares.groupLength`
+
+Digits in a group. The cards and the box for typing them in have the same groups and lines.
+
+- Type: integer between 2 and 8 (both inclusive)
+- Default: `4`
+
+## `shares.groupsPerLine`
+
+Groups in a line. A line may have at most 36 characters with its spaces.
+
+- Type: integer between 1 and 12 (both inclusive)
+- Default: `6`
+
 ## `shares.keyType`
 
 Kind of the age key. It decides the length of a share: 148 digits for
@@ -353,13 +367,6 @@ First word on every share.
 
 - Type: string matching the pattern [a-z][a-z0-9]*
 - Default: `"breakglass"`
-
-## `shares.lineLength`
-
-Characters in each line of a share when `split` shows or prints it.
-
-- Type: integer between 8 and 60 (both inclusive)
-- Default: `27`
 
 ## `shares.threshold`
 

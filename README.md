@@ -20,6 +20,12 @@ shares. On a terminal of at least 80 by 24 it draws a fixed page. `--plain`
 prints lines instead, and so does every terminal without UTF-8, with `NO_COLOR`
 or too small.
 
+You type a share into a box with the same lines and groups as the printed card,
+and compare line by line. The box counts what is missing and marks a character
+that no card has. The arrow keys, Home, End, Backspace and Delete work, and a
+whole share can be pasted. Case and spaces do not matter. When the shares give
+no key, each one opens again with what you typed.
+
 ## Start in five minutes
 
 This makes a practice backup and opens it again. You need Nix with flakes.
@@ -96,6 +102,10 @@ shares only pass through memory. `split --print` puts one file per card into
 `/dev/shm`, waits until you have printed them, and deletes them. It refuses on a
 system without that directory, such as macOS.
 
+`shares.groupLength` and `shares.groupsPerLine` set the layout of the cards and
+of the box. Set them before you make cards: the box shows the layout of the
+current configuration, so older cards may break their lines elsewhere.
+
 Run it on a computer that only you use, with the network off. Whoever sees the
 screen, a remote session or a screen recording sees the shares.
 
@@ -121,6 +131,18 @@ Afterwards, try the real cards once.
   put a program there that collects the shares. A shorter hash can also be the
   name of a branch.
 - **The computer you type on sees everything.** Use one you trust.
+- **Shares are visible while you type them.** Make sure that nobody is looking
+  and that no screen is shared or recorded. Tab hides the content. Enter
+  confirms a complete share, and only its number stays on the screen.
+- **The box leaves nothing in the scrollback.** It lies on the second screen of
+  the terminal, which the program wipes when it ends, also after Ctrl+C or an
+  error. If the process is killed with SIGKILL, it cannot wipe anything: close
+  the window.
+- **`--plain` leaves the typed shares in the window.** Lines of text cannot be
+  taken back on every terminal. Close the window when you are done.
+- **Shares go into no file, process argument or error message.** They pass
+  through memory and a pipe to `ssss-combine`. The rebuilt key lies in the
+  working directory until you delete it at the end.
 
 ## What it does not do
 

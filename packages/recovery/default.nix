@@ -48,16 +48,17 @@ in {
         lib.recursiveUpdate step (lib.optionalAttrs (step ? git) {git.maxAgeDays = null;}))
       (import vaultExample {inherit lib;}).guide);
 
+    # A longer key, and numbers with two digits.
+    manyShares.shares = {
+      keyType = "post-quantum";
+      threshold = lib.mkForce 11;
+      total = lib.mkForce 12;
+    };
+
     splits = lib.mapAttrs (_: made: lib.getExe made.split) {
       split = vault;
       split_folder = folder;
-      split_post_quantum = withFolder {
-        shares = {
-          keyType = "post-quantum";
-          threshold = lib.mkForce 11;
-          total = lib.mkForce 12;
-        };
-      };
+      split_post_quantum = withFolder manyShares;
     };
     programs = lib.mapAttrs (_: made: lib.getExe made.recovery) {
       current = withVault anyAge;
@@ -74,6 +75,12 @@ in {
       };
       no_repository = withVault {backups.git.repository = "${backups}/none";};
       photos = withFolder {};
+      post_quantum = withFolder manyShares;
+      # A line for every group, so the box has to scroll.
+      narrow = withFolder {
+        imports = [manyShares];
+        shares.groupsPerLine = 1;
+      };
       steps = withFolder (import ../../module/tests/steps.nix {inherit lib pkgs;});
     };
 
@@ -83,6 +90,7 @@ in {
     tests = lib.concatMap testsIn [
       ./testdata/test_folder.py
       ./testdata/test_recovery.py
+      ./testdata/test_shares.py
       ./testdata/test_split.py
       ./testdata/test_styled.py
     ];
@@ -98,7 +106,12 @@ in {
             pkgs.procps
             pkgs.rclone
             pkgs.ssss
+            pkgs.tmux
           ];
+          PYTHONPATH = lib.fileset.toSource {
+            root = ./.;
+            fileset = ./recovery;
+          };
         }) ''
         export HOME=$TMPDIR/home
         mkdir $HOME
@@ -198,7 +211,7 @@ in {
         $demo >/dev/null
         touch $out
       '';
-      demo-private = pkgs.runCommand "recovery-demo-private" {nativeBuildInputs = [pkgs.python3];} ''
+      demo-private = pkgs.runCommand "recovery-demo-private" {nativeBuildInputs = demoTools;} ''
         python3 ${./testdata}/check_recording.py ${../../docs}/demo.cast ${../../docs}/demo.gif
         touch $out
       '';

@@ -1,4 +1,4 @@
-"""Typed input without the terminal's own echo.
+"""Keys from the terminal, without its own echo.
 
 The echo is off for the whole run. The terminal prints pasted text the moment
 it arrives, so switching the echo off per question would show a share that is
@@ -7,9 +7,23 @@ pasted between two questions.
 
 import codecs
 import os
+import re
 import select
 import sys
 import termios
+
+NAMES = (
+    {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}
+    | {"1~": "home", "7~": "home", "4~": "end", "8~": "end", "3~": "delete"}
+    | {"200~": "paste"}
+)
+CONTROLS = {"\x7f": "backspace", "\x08": "backspace", "\r": "enter", "\n": "enter"}
+SEQUENCE = re.compile(r"\x1b(?:\[([0-9;?]*[ -/]*[@-~])|O(.))")
+PASTE_END = "\x1b[201~"
+
+
+class Paste(str):
+    """Text that the terminal marked as pasted in one piece."""
 
 
 class Keyboard:
@@ -33,19 +47,43 @@ class Keyboard:
         termios.tcflush(self.fd, termios.TCIFLUSH)
         self.waiting = ""
 
+    def _read(self, timeout: float | None) -> bool:
+        if not select.select([self.fd], [], [], timeout)[0]:
+            return False
+        data = os.read(self.fd, 4096)
+        if not data or data == b"\x04":
+            raise KeyboardInterrupt
+        self.waiting += self.decoder.decode(data)
+        return True
+
     def key(self, timeout: float | None = None) -> str | None:
-        """The next key, or None when the time is up."""
-        while not self.waiting:
-            if not select.select([self.fd], [], [], timeout)[0]:
-                return None
-            data = os.read(self.fd, 4096)
-            if not data or data == b"\x04":
-                raise KeyboardInterrupt
-            if data.startswith(b"\x1b"):
+        """A character, the name of a key, a Paste, or None when time is up."""
+        while True:
+            while not self.waiting:
+                if not self._read(timeout):
+                    return None
+            if self.waiting[0] != "\x1b":
+                key, self.waiting = self.waiting[0], self.waiting[1:]
+                return CONTROLS.get(key, key)
+            found = SEQUENCE.match(self.waiting)
+            if not found:
+                # The rest of a sequence follows at once, or it was Escape.
+                if not self._read(0.05):
+                    self.waiting = self.waiting[1:]
                 continue
-            self.waiting = self.decoder.decode(data)
-        key, self.waiting = self.waiting[0], self.waiting[1:]
-        return key
+            self.waiting = self.waiting[found.end() :]
+            name = NAMES.get(found[1] or found[2])
+            if name == "paste":
+                return self._paste()
+            if name:
+                return name
+
+    def _paste(self) -> Paste:
+        while PASTE_END not in self.waiting:
+            if not self._read(2):
+                break
+        text, _, self.waiting = self.waiting.partition(PASTE_END)
+        return Paste(text)
 
     def line(self, changed, tick=None, limit: int = 400) -> str:
         """One line. `changed` gets the text after every key, `tick` runs each second."""
@@ -56,12 +94,13 @@ class Keyboard:
             if key is None:
                 tick()
                 continue
-            if key in "\r\n":
+            if key == "enter":
                 return text
-            if key in "\x7f\x08":
+            if key == "backspace":
                 text = text[:-1]
             elif key == "\x15":
                 text = ""
-            elif key.isprintable() and len(text) < limit:
-                text += key
+            elif isinstance(key, Paste) or len(key) == 1:
+                text += "".join(c for c in key if c.isprintable())
+                text = text[:limit]
             changed(text)

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .keyboard import Keyboard
 from .plain import Plain
-from .shares import combine
+from .shares import combine, rows
 from .texts import Texts
 
 # With many shares, testing every combination would take minutes.
@@ -140,11 +140,14 @@ class Ceremony:
         return count
 
     def card(self, number: int, share: str, set_id: str) -> str:
+        layout = self.shares["groupLength"], self.shares["groupsPerLine"]
+        label, digits = share.rsplit("-", 1)
         lines = [
             self.texts("split_card", number=number),
             self.texts("split_card_scheme", id=set_id),
             "",
-            *re.findall(f".{{1,{self.shares['lineLength']}}}", share),
+            f"{label}-",
+            *rows(digits, *layout),
         ]
         if self.shares["cardText"]:
             lines += ["", *self.shares["cardText"]]

@@ -1,6 +1,7 @@
 """The program on a terminal of 80 by 24, seen through a terminal emulator."""
 
 import os
+import re
 import time
 
 import pexpect
@@ -14,8 +15,7 @@ class Screen:
         self.stream = pyte.Stream(self.page)
         self.raw = ""
         self.card = "Karte {} von 3"
-        self.typed = "{} Zeichen in dieser Zeile"
-        self.last = 3
+        self.full = "Vollständig."
         # Gets everything the program writes, for a recording.
         self.copy = copy
         self.child = pexpect.spawn(
@@ -27,6 +27,7 @@ class Screen:
             | {"LC_ALL": "C.UTF-8", "TERM": "xterm-256color", "TZ": "UTC"}
             | options,
         )
+        self.child.delaybeforesend = None
 
     def watch(self, seconds: float) -> None:
         end = time.monotonic() + seconds
@@ -60,12 +61,45 @@ class Screen:
             if pause:
                 self.watch(pause)
 
+    def pastes(self, text: str) -> None:
+        """As a terminal does it that was asked to mark pasted text."""
+        assert "\x1b[?2004h" in self.raw
+        self.child.send(f"\x1b[200~{text}\x1b[201~")
+
     def types_share(self, position: int, share: str, pause: float = 0) -> None:
         self.sees(self.card.format(position))
         for line in printed_lines(share):
             self.types(line, pause)
-            self.sees(self.typed.format(len(line)))
-            self.types("\r")
-            self.watch(pause * 10)
-            if position < self.last:
-                self.sees(self.typed.format(" 0"))
+        self.sees(self.full)
+        self.types("\r")
+
+    @property
+    def box(self) -> list[str]:
+        """The lines inside the box."""
+        found = (re.search("│(.*)│", line[25:]) for line in self.page.display)
+        return [match[1] for match in found if match]
+
+    @property
+    def edge(self) -> int:
+        """How wide the box is at its top."""
+        return next(line.count("─") for line in self.page.display if "╭" in line)
+
+    @property
+    def reversed(self) -> str:
+        """The marked characters inside the box."""
+        lines = self.page.buffer
+        return "".join(
+            lines[y][x].data
+            for y, line in enumerate(self.page.display)
+            if "│" in line[25:]
+            for x in range(25, 80)
+            if lines[y][x].reverse
+        )
+
+    @property
+    def under_cursor(self) -> tuple[str, str]:
+        """The line and the character where the cursor stands."""
+        cursor = self.page.cursor
+        assert not cursor.hidden
+        line = self.page.display[cursor.y]
+        return line[25:], line[cursor.x]

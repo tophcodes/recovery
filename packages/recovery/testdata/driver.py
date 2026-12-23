@@ -15,14 +15,17 @@ FOLDER = (HERE / "folder-shares.txt").read_text().split()
 
 
 def printed_lines(share: str) -> list[str]:
-    """The share as its card shows it, in lines of 27 characters."""
-    return re.findall(".{1,27}", share)
+    """The share as its card shows it: the number, then 6 groups of 4 a line."""
+    label, digits = share.rsplit("-", 1)
+    lines = re.findall(".{1,24}", digits)
+    return [f"{label}-", *(" ".join(re.findall(".{1,4}", line)) for line in lines)]
 
 
 class Reader:
     def __init__(self, program: str, *arguments: str, delay: float = 0, **options):
         self.log = io.StringIO()
         self.card = "Karte {} von 3"
+        self.check = "Stimmt alles?"
         self.child = pexpect.spawn(
             program,
             list(arguments),
@@ -45,9 +48,14 @@ class Reader:
     def types_share(self, share: str) -> None:
         for line in printed_lines(share):
             self.types(line)
+        self.sees(self.check)
+        self.types("")
 
     def shares(self, shares=None) -> None:
-        for position, share in enumerate(shares or SHARES[:3], 1):
+        self.shares_from(1, shares or SHARES[:3])
+
+    def shares_from(self, first: int, shares: list[str]) -> None:
+        for position, share in enumerate(shares, first):
             self.sees(self.card.format(position))
             self.types_share(share)
 

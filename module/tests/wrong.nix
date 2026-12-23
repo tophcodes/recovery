@@ -13,6 +13,12 @@
 
   cases = {
     "nobody could rebuild the key" = {shares.threshold = lib.mkForce 4;};
+    "7 groups of 5 digits do not fit into a line of 36 characters" = {
+      shares = {
+        groupLength = 5;
+        groupsPerLine = 7;
+      };
+    };
     "the id `photos` appears more than once" = guide [step step];
     "more than one step restores into the folder `photos`" = guide [
       step

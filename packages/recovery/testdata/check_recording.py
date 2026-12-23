@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+import pyte
+
 ALLOWED = {
     r"[\w.+-]+@[\w.-]+": {"test@example.com"},
     r"https?://([\w.-]+)": {"localhost"},
@@ -16,6 +18,30 @@ ALLOWED = {
     r"/(?:home|Users|root)\b[^\s\"]*": set(),
     r"\b[\w-]+\.(?:com|net|org|de|dev|so|io|eu|ts\.net)\b": {"example.com"},
 }
+
+
+HERE = Path(__file__).parent
+SHARES = (HERE / "shares.txt").read_text().split()
+
+
+def only_test_shares(events: list) -> None:
+    """Follows the typing of the cards, with room for one mistake in a line."""
+    digits = " ".join(share.split("-")[2] for share in SHARES)
+    page = pyte.Screen(80, 24)
+    stream = pyte.Stream(page)
+    seen = 0
+    for _, kind, text in events:
+        if kind != "o":
+            continue
+        stream.feed(text)
+        for line in page.display:
+            for run in re.findall(r"[0-9a-f](?: ?[0-9a-f]){7,}", line):
+                run = run.replace(" ", "")
+                parts = [run[at : at + 8] for at in range(len(run) - 7)]
+                foreign = sum(part not in digits for part in parts)
+                assert foreign <= 8, "a share that is no test data"
+                seen += len(parts) - foreign
+    assert seen, "no card was typed"
 
 
 def main() -> None:
@@ -30,10 +56,7 @@ def main() -> None:
             if "(" in pattern and pattern.startswith("https"):
                 found = set(re.findall(pattern, text))
             assert found <= allowed, f"not test data: {found - allowed}"
-    shares = (Path(__file__).parent / "shares.txt").read_text().split()
-    for share in shares:
-        digits = share.split("-")[2]
-        assert not any(digits[at : at + 12] in shown for at in range(136))
+    only_test_shares(events)
     seconds = sum(min(event[0], header.get("idle_time_limit", 99)) for event in events)
     assert seconds < 60, f"{seconds:.0f} seconds are too long"
     assert picture.stat().st_size < 1_000_000, "the picture is too large"

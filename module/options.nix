@@ -155,10 +155,15 @@ in {
         default = "breakglass";
         description = "First word on every share.";
       };
-      lineLength = mkOption {
-        type = types.ints.between 8 60;
-        default = 27;
-        description = "Characters in each line of a share when `split` shows or prints it.";
+      groupLength = mkOption {
+        type = types.ints.between 2 8;
+        default = 4;
+        description = "Digits in a group. The cards and the box for typing them in have the same groups and lines.";
+      };
+      groupsPerLine = mkOption {
+        type = types.ints.between 1 12;
+        default = 6;
+        description = "Groups in a line. A line may have at most 36 characters with its spaces.";
       };
       cardText = mkOption {
         type = types.listOf types.str;
@@ -398,6 +403,13 @@ in {
       {
         wrong = frames != [] && (lib.length (lib.unique (map lib.length frames)) > 1 || lib.length (lib.head frames) > 9);
         message = "sprites.frames: all pictures need the same number of lines, at most 9.";
+      }
+    ]
+    ++ [
+      {
+        shares = true;
+        wrong = cfg.shares.groupsPerLine * (cfg.shares.groupLength + 1) - 1 > 36;
+        message = "shares: ${toString cfg.shares.groupsPerLine} groups of ${toString cfg.shares.groupLength} digits do not fit into a line of 36 characters.";
       }
     ]
     ++ map (step: {

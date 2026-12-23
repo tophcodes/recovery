@@ -1,8 +1,8 @@
 """The display for a terminal of at least 80 by 24: one fixed page with clock,
 the way as a conductor on the left, text on the right and the keys below.
 
-It draws on the terminal's second screen, which keeps no scrollback. A typed
-share shows as a number of characters.
+It draws on the terminal's second screen, which keeps no scrollback, and wipes
+it before leaving. That is where the reader types the shares.
 """
 
 import shutil
@@ -12,7 +12,8 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .keyboard import Keyboard
+from .keyboard import Keyboard, Paste
+from .shares import HEX, Card
 from .soot import EYES, Sprites
 from .texts import Texts
 
@@ -20,6 +21,8 @@ COLUMNS, LINES = 80, 24
 TEXT_AT, TOP = 25, 3
 TITLE = 15
 PLAIN, BOLD, REVERSE = "", "\x1b[1m", "\x1b[7m"
+# Still visible when the cursor inverts the character once more.
+WRONG = "\x1b[1;4;7m"
 # Plain, but with the eyes dark on the light body.
 SPRITE = "sprite"
 WRAP = {"break_long_words": False, "break_on_hyphens": False}
@@ -75,11 +78,16 @@ class Styled:
         self.keys = [self.abort]
         self.frame = 0
         self.drawn = []
-        # Second screen, no cursor.
-        sys.stdout.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+        # The card being typed, the first of its lines in view, and where the
+        # cursor stands: line of the text area and column.
+        self.card, self.heading, self.first = None, "", 0
+        self.hidden = False
+        self.cursor = 0, 0
+        # Second screen, no cursor, pasted text comes marked as such.
+        sys.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2J")
 
     def close(self) -> None:
-        sys.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+        sys.stdout.write("\x1b[0m\x1b[?2004l\x1b[2J\x1b[H\x1b[?25h\x1b[?1049l")
         sys.stdout.flush()
 
     # --- drawing
@@ -110,7 +118,11 @@ class Styled:
             if row != self.drawn[y] and y < size.lines
         ]
         self.drawn = rows
-        sys.stdout.write("".join(changed))
+        cursor = "\x1b[?25l"
+        if self.card:
+            y, x = self.cursor
+            cursor = f"\x1b[{TOP + y + 1};{TEXT_AT + x + 1}H\x1b[?25h"
+        sys.stdout.write("\x1b[?25l" + "".join(changed) + cursor)
         sys.stdout.flush()
 
     def _draw_way(self, page: Page) -> None:
@@ -139,6 +151,19 @@ class Styled:
 
     def _draw_text(self, page: Page) -> None:
         width = min(page.columns - TEXT_AT - 1, 70)
+        room = page.lines - 2 - TOP
+        if self.card:
+            lines = self._card_lines(width, room)
+        else:
+            lines = self._block_lines(width)
+        # The newest lines matter most.
+        for y, (line, style) in enumerate(lines[-room:], TOP):
+            x = TEXT_AT
+            for text, look in line if isinstance(line, list) else [(line, style)]:
+                page.put(x, y, text, look)
+                x += len(text)
+
+    def _block_lines(self, width: int) -> list:
         lines = []
         if self.greeting and self.sprites:
             lines += self._greeting_lines(width)
@@ -153,10 +178,7 @@ class Styled:
         for text, style in self.prompt:
             wrapped = textwrap.wrap(text, width, drop_whitespace=False, **WRAP)
             lines += [(line, style) for line in wrapped or [""]]
-        room = page.lines - 2 - TOP
-        # The newest lines matter most.
-        for y, (line, style) in enumerate(lines[-room:], TOP):
-            page.put(TEXT_AT, y, line, style)
+        return lines
 
     def _greeting_lines(self, width: int) -> list:
         """A speech bubble with its tail towards the sprite on its right."""
@@ -238,42 +260,122 @@ class Styled:
         keys = [("Enter", self.texts("do_continue"))]
         return self._line(prompt, lambda text: f"▶ {text}█", keys, 20).strip()
 
-    def secret(self, prompt: str) -> str:
-        self.greeting = ""
-        texts = self.texts
-        keys = [
-            ("Enter", texts("do_line")),
-            (texts("share_restart"), texts("do_restart")),
-        ]
+    def enter_card(self, card: Card, heading: str) -> None:
+        """A box like the printed card, to type into and to correct."""
+        texts, keyboard = self.texts, self.keyboard
+        self.clear()
+        self.card, self.heading = card, heading
+        try:
+            while True:
+                hide = texts("do_show" if self.hidden else "do_hide")
+                self.keys = [
+                    ("Enter", texts("do_done")),
+                    ("Tab", hide),
+                    (texts("key_clear"), texts("do_clear")),
+                    self.abort,
+                ]
+                self._draw()
+                key = keyboard.key(1)
+                if key is None:
+                    continue
+                if key == "enter":
+                    if not card.problem():
+                        return
+                elif key == "\t":
+                    self.hidden = not self.hidden
+                elif key == "\x15":
+                    card.clear()
+                elif isinstance(key, Paste):
+                    card.paste(key)
+                elif len(key) > 1:
+                    card.press(key)
+                elif key.isprintable():
+                    card.type(key)
+        finally:
+            self.card = None
+            self.keys = [self.abort]
 
-        def shown(text: str) -> str:
-            return f"▶ {texts('typed', count=len(text))}"
+    def _card_lines(self, width: int, room: int) -> list:
+        """The page around the box. Also finds the place of the cursor."""
+        card, texts = self.card, self.texts
+        above = [(self.heading, BOLD)]
+        numbers = ", ".join(map(str, sorted(card.taken)))
+        # From the second card on, the reader knows how it goes.
+        second = texts("share_numbers", numbers=numbers) if numbers else ""
+        for text in (texts("share_watch"), second or texts("share_howto")):
+            wrapped = textwrap.wrap(text, width, max_lines=2, placeholder=" …", **WRAP)
+            above += [(line, PLAIN) for line in wrapped]
+        status = textwrap.wrap(card.problem() or texts("share_full"), width, **WRAP)
+        below = [(line, BOLD) for line in status[:2]]
+        # Besides the digits: the box with the number, the status, an empty line.
+        visible = min(card.shown_lines, room - len(above) - 3 - 2 - 1)
+        line, place = card.cursor
+        self.first = min(self.first, max(line, 0))
+        self.first = max(self.first, line - visible + 1)
+        self.first = max(0, min(self.first, card.shown_lines - visible))
+        label = f"{card.label}-"
+        # Room for the digits, or for the label and the number above them.
+        inner = max(card.length + card.per_line - 1, len(label) + 3)
+        full = inner + 16
 
-        return self._line(prompt, shown, keys)
+        def row(mark: str, segments: list, count: str = "") -> tuple:
+            used = sum(len(text) for text, _ in segments)
+            end = " " * (inner + 3 - used) + f"{count:>6}│"
+            return [(f"│ {mark} ", PLAIN), *segments, (end, PLAIN)], PLAIN
 
-    def _choice(self, allowed: str, prompt: list, keys: list) -> str:
+        edge = "─" * (full - 2)
+        lines = [*above, (f"╭{edge}╮", PLAIN)]
+        here = "▶" if line == -1 else " "
+        number = "•" * len(card.number) if self.hidden else card.number
+        lines.append(row(f"{here}  ", [(label, PLAIN), (number, BOLD), ("-", PLAIN)]))
+        if line == -1:
+            self.cursor = len(lines) - 1, 6 + len(label) + place
+        for at in range(self.first, self.first + visible):
+            segments, wrong = [], False
+            text = card.line(at)
+            for index, character in enumerate(text):
+                if index and index % card.group == 0:
+                    segments.append((" ", PLAIN))
+                bad = character not in HEX or at * card.length + index >= card.expected
+                wrong = wrong or bad
+                shown = "•" if self.hidden and not bad else character
+                segments.append(
+                    (shown, WRONG if bad else BOLD if at == line else PLAIN)
+                )
+            mark = "▶" if at == line else " "
+            count = f"{len(text)}/{card.expected_in(at)}{'!' if wrong else ' '}"
+            lines.append(row(f"{mark}{at + 1:>2}", segments, count))
+            if at == line:
+                gaps = min(place // card.group, card.per_line - 1)
+                self.cursor = len(lines) - 1, 6 + place + gaps
+        if self.first + visible < card.shown_lines:
+            edge = edge[:-4] + " … ─"
+        lines.append((f"╰{edge}╯", PLAIN))
+        return lines + below
+
+    def _choice(self, allowed: list[str], prompt: list, keys: list) -> str:
         self.keyboard.forget()
         self.prompt, self.keys = prompt, [*keys, self.abort]
         self._draw()
-        while (key := self.keyboard.key(1)) is None or key.lower() not in allowed:
+        while (key := self.keyboard.key(1)) not in allowed:
             self._tick()
         self.prompt, self.keys = [], [self.abort]
-        return key.lower()
+        return key
 
     def confirm(self, question: str) -> bool:
         texts = self.texts
         yes, no = texts("yes"), texts("no")
         keys = [(yes, texts("do_yes")), (no, texts("do_no"))]
-        return self._choice(yes + no, [(question, BOLD)], keys) == yes
+        return self._choice([yes, no], [(question, BOLD)], keys) == yes
 
     def pause(self, text: str = "") -> None:
-        self._choice("\r\n", [(text, BOLD)], [("Enter", self.texts("do_continue"))])
+        self._choice(["enter"], [(text, BOLD)], [("Enter", self.texts("do_continue"))])
         self.clear()
 
     def choose(self, options: list[str]) -> int:
         self.current = len(self.steps) + 1
         prompt = [(f"{n}  {text}", PLAIN) for n, text in enumerate(options, 1)]
-        numbers = "".join(str(n) for n in range(1, len(options) + 1))
+        numbers = [str(n) for n in range(1, len(options) + 1)]
         keys = [(f"1-{len(options)}", self.texts("do_choose"))]
         return int(self._choice(numbers, prompt, keys))
 

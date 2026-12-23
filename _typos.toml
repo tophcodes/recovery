@@ -1,7 +1,12 @@
+# A recording. Its texts are checked in module/texts, the rest are digits.
+[files]
+extend-exclude = ["docs/demo.cast"]
+
 [default.extend-words]
 Adresse = "Adresse"
 alle = "alle"
 Alle = "Alle"
+Deine = "Deine"
 deines = "deines"
 Faktor = "Faktor"
 oder = "oder"
