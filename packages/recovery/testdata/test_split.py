@@ -29,10 +29,13 @@ def share_on(card: str, label: str) -> str:
     first = next(at for at, line in enumerate(lines) if line.startswith(f"{label}-"))
     share = lines[first]
     for line in lines[first + 1 :]:
-        if not re.fullmatch("[0-9a-f ]+", line):
+        parts = re.fullmatch("([0-9a-f ]+) = [0-9a-f]{2}", line)
+        if not parts:
             break
-        share += line.replace(" ", "")
-    # The box for typing it in has the same lines and groups.
+        share += parts[1].replace(" ", "")
+    # The box for typing it in has the same lines and groups. The card says
+    # what ssss alone needs.
+    assert "ssss-combine" in "\n".join(lines[first:])
     assert "\n".join(printed_lines(share)) in "\n".join(lines)
     return share
 

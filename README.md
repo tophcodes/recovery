@@ -21,10 +21,14 @@ prints lines instead, and so does every terminal without UTF-8, with `NO_COLOR`
 or too small.
 
 You type a share into a box with the same lines and groups as the printed card,
-and compare line by line. The box counts what is missing and marks a character
-that no card has. The arrow keys, Home, End, Backspace and Delete work, and a
-whole share can be pasted. Case and spaces do not matter. When the shares give
-no key, each one opens again with what you typed.
+and compare line by line. Every line ends in two check characters. As soon as a
+line is full and does not match them, the box names it, and you correct it in
+place. The arrow keys, Home, End, Backspace and Delete work. Case and spaces do
+not matter. When the shares give no key, each one opens again with what you
+typed.
+
+A whole share can be pasted as the card shows it, or as the bare line of ssss.
+The bare line has no check characters, so nothing finds a mistake in it.
 
 ## Start in five minutes
 
@@ -101,6 +105,25 @@ test them (every combination, up to 200), and shows each card once. Key and
 shares only pass through memory. `split --print` puts one file per card into
 `/dev/shm`, waits until you have printed them, and deletes them. It refuses on a
 system without that directory, such as macOS.
+
+A line on a card looks like this:
+
+```text
+breakglass-2-
+fcb9 ef10 6a8e 753c f841 381e = af
+```
+
+The two characters after `=` are a CRC-8 (polynomial 0x2F) of the card number,
+the line number and the digits. They find every single wrong digit, every swap
+of two neighbouring digits, and a line typed in the wrong place or from another
+card. Of lines with several mistakes, about one in 256 can pass.
+
+They are not part of the share. The cards also work with ssss alone, without
+this program: run `ssss-combine -t 3` with your threshold, and type each share
+in one line, with its label and number, without spaces, without `=` and without
+the check characters. Every card says so.
+
+For cards made without check characters, set `shares.checkCharacters = false`.
 
 `shares.groupLength` and `shares.groupsPerLine` set the layout of the cards and
 of the box. Set them before you make cards: the box shows the layout of the

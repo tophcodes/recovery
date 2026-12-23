@@ -14,11 +14,30 @@ OTHER = (HERE / "other-shares.txt").read_text().split()
 FOLDER = (HERE / "folder-shares.txt").read_text().split()
 
 
-def printed_lines(share: str) -> list[str]:
-    """The share as its card shows it: the number, then 6 groups of 4 a line."""
+def check_of(number: int, line: int, digits: str) -> str:
+    """The check characters by long division, apart from the program's own way."""
+    rest = int(f"{number:02x}{line:02x}{digits}00", 16)
+    for bit in range(rest.bit_length() - 1, 7, -1):
+        if rest >> bit & 1:
+            rest ^= 0x12F << (bit - 8)
+    return f"{rest:02x}"
+
+
+def raw_lines(share: str) -> list[str]:
+    """The share on a card without check characters: 6 groups of 4 a line."""
     label, digits = share.rsplit("-", 1)
     lines = re.findall(".{1,24}", digits)
     return [f"{label}-", *(" ".join(re.findall(".{1,4}", line)) for line in lines)]
+
+
+def printed_lines(share: str) -> list[str]:
+    """The share as its card shows it, with two check characters in each line."""
+    number = int(share.split("-")[1])
+    label, *lines = raw_lines(share)
+    checks = (
+        check_of(number, at, line.replace(" ", "")) for at, line in enumerate(lines, 1)
+    )
+    return [label, *(f"{a:<29} = {b}" for a, b in zip(lines, checks, strict=True))]
 
 
 class Reader:

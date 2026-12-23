@@ -63,6 +63,10 @@ in {
     programs = lib.mapAttrs (_: made: lib.getExe made.recovery) {
       current = withVault anyAge;
       outdated = withVault {};
+      unchecked = withVault {
+        imports = [anyAge];
+        shares.checkCharacters = false;
+      };
       unreachable = withVault {
         imports = [anyAge];
         backups.vault.repository = "s3:https://127.0.0.1:1/bucket/vault-host";
@@ -183,6 +187,14 @@ in {
         else "printf '%s\\n' ${lib.escapeShellArgs wrong} >&2; exit 1"
       );
     };
+    # The test shares as `split` prints them.
+    testCards =
+      pkgs.runCommand "recovery-test-cards" {
+        nativeBuildInputs = [(pkgs.python3.withPackages (ps: [ps.pexpect]))];
+      } ''
+        cd ${./testdata}
+        python3 -c 'from driver import *; [print(*printed_lines(share), "", sep="\n") for share in SHARES[:3]]' >$out
+      '';
     demoTools = [
       (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte]))
       pkgs.asciinema
@@ -233,8 +245,8 @@ in {
           meta.license = lib.licenses.mit;
           text = ''
             echo "Übung mit Testdaten. Die drei Karten zum Abtippen oder Kopieren:"
-            head -n 3 ${./testdata/shares.txt}
-            echo "In einem zweiten Terminal zeigt sie dir: cat ${./testdata/shares.txt}"
+            cat ${testCards}
+            echo "In einem zweiten Terminal zeigt sie dir: cat ${testCards}"
             echo "Der Übungstresor gehört test@example.com, Master-Passwort: nur-ein-test"
             read -r -p "Weiter mit Enter. "
             # Nothing of the exercise lands in the real home directory.

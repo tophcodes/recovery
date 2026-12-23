@@ -6,7 +6,7 @@ import textwrap
 from contextlib import contextmanager
 
 from .keyboard import Keyboard
-from .shares import HEX, Card, rows
+from .shares import HEX, Card
 from .texts import Texts
 
 ASCII = str.maketrans(
@@ -98,13 +98,17 @@ class Plain:
         return text
 
     def _mark(self, card: Card, line: int) -> None:
-        """Shows a line of the card, and points at a wrong character below it."""
+        """Shows a line of the card, and points below it at what is wrong: a
+        character, or check characters that do not match."""
+        self._write(f"{line + 1:>3}  {card.row(line).rstrip()}")
         text = card.line(line)
-        shown = " ".join(rows(text, card.group, card.per_line))
-        self._write(f"{line + 1:>3}  {shown}")
-        wrong = next((at for at, c in enumerate(text) if c not in HEX), None)
-        if wrong is not None:
-            self._write(" " * (5 + wrong + wrong // card.group) + "^")
+        wrong = [at for at, c in enumerate(text) if c not in HEX][:1]
+        if line in card.bad_lines():
+            wrong = range(card.digits_in(line), len(text))
+        if wrong:
+            self._write(
+                " " * (5 + card.column(line, wrong[0])) + "^" * len(wrong),
+            )
 
     def _fill_line(self, card: Card, line: int) -> None:
         """Asks until the line has the right length and characters."""
@@ -116,6 +120,7 @@ class Plain:
                 # The whole share, or its first line in another layout.
                 card.paste(text)
                 return
+            text = text.replace("=", "")
             expected = card.expected_in(line)
             if len(text) != expected:
                 self.say(
@@ -159,29 +164,38 @@ class Plain:
             self.warn(texts("share_watch"))
             self.say(texts("share_plain"))
         self._write(f"\n{heading}")
-        if card.digits:
+        if card.typed:
             for line in range(card.lines):
                 self._mark(card, line)
         else:
-            self.say(texts("share_howto"))
+            self.say(texts("share_howto_check" if card.checked else "share_howto"))
         restart = texts("share_restart")
         while True:
             if not card.number or int(card.number) in card.taken:
                 self._fill_number(card)
-            while len(card.digits) < card.expected:
-                line = len(card.digits) // card.length
-                card.digits = card.digits[: line * card.length]
+            bad = card.bad_lines()
+            if not bad and len(card.typed) < card.expected:
+                line = len(card.typed) // card.width
+                card.typed = card.typed[: line * card.width]
                 self._fill_line(card, line)
+                continue
             problem = card.problem()
+            question = texts("share_plain_check", restart=restart)
+            if bad:
+                self._mark(card, bad[0])
+                question = texts("share_plain_fix", line=bad[0] + 1, restart=restart)
             if problem:
                 self.say(problem)
-            answer = self.ask(texts("share_plain_check", restart=restart)).lower()
+            typed = min(card.lines, -(-len(card.typed) // card.width))
+            answer = self.ask(question).lower()
             if answer == restart:
                 card.clear()
             elif answer == "0":
                 self._fill_number(card)
-            elif answer.isdecimal() and 1 <= int(answer) <= card.lines:
+            elif answer.isdecimal() and 1 <= int(answer) <= typed:
                 self._fill_line(card, int(answer) - 1)
+            elif not answer and bad:
+                self._fill_line(card, bad[0])
             elif not answer and not problem:
                 return
 

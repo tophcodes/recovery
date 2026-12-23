@@ -12,25 +12,36 @@ from .texts import Texts
 HEX = "0123456789abcdef"
 
 
-def rows(digits: str, group: int, per_line: int) -> list[str]:
-    """The digits in lines of `per_line` groups of `group` characters."""
-    length = group * per_line
-    lines = [digits[at : at + length] for at in range(0, len(digits), length)]
-    return [
-        " ".join(line[at : at + group] for at in range(0, len(line), group))
-        for line in lines
-    ]
+# x^8 + x^5 + x^3 + x^2 + x + 1. With a constant term it finds every error
+# within eight neighbouring bits: a wrong digit, two swapped neighbours, and a
+# line that moved to another place or card.
+POLYNOMIAL = 0x12F
+CHECK = 2
+
+
+def check(number: int, line: int, digits: str) -> str:
+    """The check characters of a line. Cards and lines count from 1."""
+    rest = 0
+    for digit in f"{number:02x}{line:02x}{digits}":
+        rest ^= int(digit, 16) << 4
+        for _ in range(4):
+            rest <<= 1
+            if rest & 0x100:
+                rest ^= POLYNOMIAL
+    return f"{rest:02x}"
 
 
 class Card:
     """A share while it is typed. Holds wrong characters too, to show them.
 
-    The cursor `at` stands in the digits, or in the number while `on_number`.
+    `typed` has the lines of the card one after the other, each with its check
+    characters if the card has them. The cursor `at` stands in it, or in the
+    number while `on_number`.
     """
 
     def __init__(self, shares: dict, texts: Texts):
+        self.layout = shares
         self.label = shares["label"]
-        self.expected = shares["digits"]
         self.total = shares["total"]
         self.group = shares["groupLength"]
         self.per_line = shares["groupsPerLine"]
@@ -41,11 +52,13 @@ class Card:
 
     def clear(self) -> None:
         self.number = ""
-        self.digits = ""
+        self.typed = ""
         self.at = 0
         self.on_number = True
         # How much of the printed label has been typed along.
         self.prefix = ""
+        # A bare share that gets pasted has no check characters.
+        self.checked = self.layout["checkCharacters"]
 
     # --- layout
 
@@ -55,64 +68,128 @@ class Card:
         return self.group * self.per_line
 
     @property
+    def width(self) -> int:
+        """Characters to type in a full line."""
+        return self.length + CHECK * self.checked
+
+    @property
     def lines(self) -> int:
         """Lines on the printed card."""
-        return -(-self.expected // self.length)
+        return -(-self.layout["digits"] // self.length)
+
+    @property
+    def expected(self) -> int:
+        """Characters to type below the number."""
+        return self.layout["digits"] + CHECK * self.checked * self.lines
+
+    @property
+    def columns(self) -> int:
+        """How wide a line is, with everything that sets characters apart."""
+        return self.length + self.per_line - 1 + (CHECK + 3) * self.checked
+
+    def digits_in(self, line: int) -> int:
+        left = self.layout["digits"] - line * self.length
+        return max(0, min(self.length, left))
 
     def expected_in(self, line: int) -> int:
-        return max(0, min(self.length, self.expected - line * self.length))
+        digits = self.digits_in(line)
+        return digits + CHECK * self.checked if digits else 0
 
     def line(self, number: int) -> str:
-        return self.digits[number * self.length : (number + 1) * self.length]
+        """What is typed in a line. The one after the last has the surplus."""
+        end = min((number + 1) * self.width, self.expected)
+        return self.typed[number * self.width : end] or (
+            self.typed[self.expected :] if number == self.lines else ""
+        )
 
     @property
     def shown_lines(self) -> int:
-        """More than printed while there are too many characters."""
-        return max(self.lines, len(self.digits) // self.length + 1)
+        """One more than printed while there are too many characters."""
+        return self.lines + (len(self.typed) > self.expected)
+
+    def column(self, line: int, place: int) -> int:
+        """Where a character of the line stands."""
+        digits = self.digits_in(line)
+        if self.checked and digits and place >= digits:
+            return self.columns - CHECK + place - digits
+        return place + min(place // self.group, self.per_line - 1)
+
+    def row(self, line: int) -> str:
+        """A line as printed. The check characters stand below each other."""
+        cells = [" "] * (self.columns + CHECK)
+        if self.checked and line < self.lines:
+            cells[self.columns - CHECK - 2] = "="
+        for place, character in enumerate(self.line(line)):
+            cells[self.column(line, place)] = character
+        return "".join(cells[: self.columns])
 
     @property
     def cursor(self) -> tuple[int, int]:
         """Line and place in it, or line -1 for the number."""
         if self.on_number:
             return -1, self.at
-        line, place = divmod(self.at, self.length)
-        # At the very end the cursor stays behind the last digit.
-        if self.at == self.expected and place == 0:
-            return line - 1, self.length
-        return line, place
+        if len(self.typed) > self.expected <= self.at:
+            return self.lines, self.at - self.expected
+        # At the very end the cursor stays behind the last character.
+        line = min(self.at // self.width, self.lines - 1)
+        return line, self.at - line * self.width
 
     # --- state
 
     def wrong(self) -> int | None:
         """Where the first character stands that no card has."""
-        for at, character in enumerate(self.digits):
+        for at, character in enumerate(self.typed):
             if character not in HEX:
                 return at
         return None
+
+    def bad_lines(self) -> list[int]:
+        """The full lines that do not match their check characters."""
+        if not self.checked or not self.number:
+            return []
+        bad = []
+        for at in range(self.lines):
+            text = self.line(at)
+            full = len(text) == self.expected_in(at)
+            if full and all(character in HEX for character in text):
+                digits, found = text[:-CHECK], text[-CHECK:]
+                if check(int(self.number), at + 1, digits) != found:
+                    bad.append(at)
+        return bad
 
     def problem(self) -> str | None:
         """What keeps the card from being complete."""
         texts = self.texts
         wrong = self.wrong()
         if wrong is not None:
-            line, place = divmod(wrong, self.length)
+            line, place = divmod(wrong, self.width)
             return texts("share_character", line=line + 1, place=place + 1)
-        if len(self.digits) > self.expected:
-            return texts("share_too_long", count=len(self.digits) - self.expected)
         if not self.number:
             return texts("share_no_number", label=self.label)
-        if not 1 <= int(self.number) <= self.total:
+        number = int(self.number)
+        if not 1 <= number <= self.total:
             return texts("share_number_range")
-        if int(self.number) in self.taken:
-            return texts("share_twice", number=int(self.number))
-        missing = self.expected - len(self.digits)
+        if number in self.taken:
+            return texts("share_twice", number=number)
+        bad = self.bad_lines()
+        if bad:
+            line = bad[0] + 1
+            # Without one line that matches, the number may be the mistake.
+            if len(bad) >= min(len(self.typed) // self.width, self.lines - 1):
+                return texts("share_line_or_number", line=line, number=number)
+            return texts("share_line_wrong", line=line)
+        if len(self.typed) > self.expected:
+            return texts("share_too_long", count=len(self.typed) - self.expected)
+        missing = self.expected - len(self.typed)
         if missing:
-            line = len(self.digits) // self.length + 1
+            line = len(self.typed) // self.width + 1
             return texts("share_missing", missing=missing, line=line, lines=self.lines)
         return None
 
     def __str__(self) -> str:
-        return f"{int(self.number)}-{self.digits}"
+        """The share for ssss, which knows no check characters."""
+        lines = (self.line(at)[: self.digits_in(at)] for at in range(self.lines))
+        return f"{int(self.number)}-{''.join(lines)}"
 
     # --- editing
 
@@ -128,14 +205,14 @@ class Card:
             elif character == "-" and self.number:
                 self.on_number, self.at = False, 0
             return
-        # The dashes of the first line, also when typed after the number.
-        if character == "-":
+        # What sets the check characters apart, and the dash after the number.
+        if character in "=-":
             return
-        if len(self.digits) >= self.expected + self.length:
+        if len(self.typed) >= self.expected + self.width:
             return
         # A wide character would push the rest of its line out of place.
         character = character if character.isascii() else "?"
-        self.digits = self.digits[: self.at] + character + self.digits[self.at :]
+        self.typed = self.typed[: self.at] + character + self.typed[self.at :]
         self.at += 1
 
     def _type_number(self, character: str) -> None:
@@ -152,28 +229,36 @@ class Card:
 
     def paste(self, text: str) -> None:
         """A whole share replaces everything, a part goes to the cursor."""
-        text = text.lower()
+        text = text.lower().replace("\r\n", "\n").replace("\r", "\n")
         whole = re.search(rf"(?:{re.escape(self.label)}-|^\s*)(\d{{1,2}})-", text)
-        if whole:
-            rest = text[whole.end() :]
-            # The text of the card below the share is no part of it.
-            clean = re.match(r"[0-9a-f\s]*", rest)[0]
-            if len(re.sub(r"\s", "", clean)) < self.expected:
-                clean = rest
-            digits = re.sub(r"[\s-]", "", clean)[: self.expected + self.length]
-            self.clear()
-            self.number = str(int(whole[1]))
-            self.digits = "".join(c if c.isascii() else "?" for c in digits)
-            self.on_number, self.at = False, len(self.digits)
+        if not whole:
+            for character in text:
+                if character.isprintable():
+                    self.type(character)
             return
-        for character in text:
-            if character.isprintable():
-                self.type(character)
+        self.clear()
+        self.number = str(int(whole[1]))
+        # A card has more text below an empty line.
+        rest = re.split(r"\n\s*\n", text[whole.end() :].strip())[0]
+        clean = re.sub(r"[\s=-]", "", re.match(r"[0-9a-f\s=]*", rest)[0])
+        digits = self.layout["digits"]
+        full = digits + CHECK * self.lines
+        # Below that, something is wrong or missing, and all of it stays.
+        if len(clean) < (full if "=" in rest else digits):
+            clean = re.sub(r"[\s=-]", "", rest)
+        if "=" in rest or len(clean) >= full:
+            self.checked = True
+        elif len(clean) >= digits:
+            self.checked = False
+        clean = clean[: self.expected + self.width]
+        self.typed = "".join(c if c.isascii() else "?" for c in clean)
+        self.on_number, self.at = False, len(self.typed)
 
     def replace(self, line: int, text: str) -> None:
-        """Puts other digits in place of one line."""
-        start = line * self.length
-        self.digits = self.digits[:start] + text + self.digits[start + self.length :]
+        """Puts other characters in place of one line."""
+        start = line * self.width
+        end = start + self.expected_in(line)
+        self.typed = self.typed[:start] + text + self.typed[end:]
 
     def press(self, key: str) -> None:
         if key == "backspace":
@@ -190,7 +275,7 @@ class Card:
             elif not self.on_number:
                 self.on_number, self.at = True, len(self.number)
         elif key == "right":
-            text = self.number if self.on_number else self.digits
+            text = self.number if self.on_number else self.typed
             if self.at < len(text):
                 self.at += 1
             elif self.on_number:
@@ -204,11 +289,11 @@ class Card:
             # An emptied field takes the label again.
             self.prefix = self.prefix if self.number else ""
         else:
-            self.digits = self.digits[: self.at] + self.digits[self.at + 1 :]
+            self.typed = self.typed[: self.at] + self.typed[self.at + 1 :]
 
     def _jump(self, key: str) -> None:
         line, place = self.cursor
-        last = len(self.digits)
+        last = len(self.typed)
         if self.on_number:
             if key == "down":
                 self.on_number, self.at = False, 0
@@ -217,14 +302,32 @@ class Card:
         elif key == "up" and line == 0:
             self.on_number, self.at = True, len(self.number)
         elif key == "up":
-            self.at = (line - 1) * self.length + min(place, self.length - 1)
+            self.at = self._start(line - 1) + min(place, self.expected_in(line - 1) - 1)
         elif key == "down":
-            self.at = min(last, (line + 1) * self.length + min(place, self.length - 1))
+            self.at = min(last, self._start(line + 1) + min(place, self.width - 1))
         elif key == "home":
-            self.at = line * self.length
+            self.at = self._start(line)
+        elif line == self.lines:
+            self.at = last
         else:
-            # On the last digit of a full line, behind the last one typed.
-            self.at = min(last, (line + 1) * self.length - 1)
+            # On the last character of a full line, behind the last one typed.
+            self.at = min(last, self._start(line + 1) - (line < self.lines - 1))
+
+    def _start(self, line: int) -> int:
+        return min(line * self.width, self.expected)
+
+
+def printed(shares: dict, share: str) -> list[str]:
+    """The lines of a card: label and number, then the digits."""
+    label, digits = share.rsplit("-", 1)
+    card = Card(shares, None)
+    card.number = label.rsplit("-", 1)[1]
+    for at in range(card.lines):
+        part = digits[at * card.length : (at + 1) * card.length]
+        card.typed += part
+        if card.checked:
+            card.typed += check(int(card.number), at + 1, part)
+    return [f"{label}-", *(card.row(at).rstrip() for at in range(card.lines))]
 
 
 def combine(shares: list[str]) -> str | None:

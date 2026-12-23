@@ -299,14 +299,16 @@ class Styled:
         """The page around the box. Also finds the place of the cursor."""
         card, texts = self.card, self.texts
         above = [(self.heading, BOLD)]
-        numbers = ", ".join(map(str, sorted(card.taken)))
-        # From the second card on, the reader knows how it goes.
-        second = texts("share_numbers", numbers=numbers) if numbers else ""
-        for text in (texts("share_watch"), second or texts("share_howto")):
-            wrapped = textwrap.wrap(text, width, max_lines=2, placeholder=" …", **WRAP)
-            above += [(line, PLAIN) for line in wrapped]
-        status = textwrap.wrap(card.problem() or texts("share_full"), width, **WRAP)
-        below = [(line, BOLD) for line in status[:2]]
+        ending = "_check" if card.checked else ""
+        above += self._wrapped(texts("share_watch"), width, PLAIN)
+        above += self._wrapped(texts("share_howto" + ending), width, PLAIN)
+        if card.taken:
+            numbers = ", ".join(map(str, sorted(card.taken)))
+            above += self._wrapped(
+                texts("share_numbers", numbers=numbers), width, PLAIN
+            )
+        status = card.problem() or texts("share_full" + ending)
+        below = self._wrapped(status, width, BOLD)
         # Besides the digits: the box with the number, the status, an empty line.
         visible = min(card.shown_lines, room - len(above) - 3 - 2 - 1)
         line, place = card.cursor
@@ -315,43 +317,47 @@ class Styled:
         self.first = max(0, min(self.first, card.shown_lines - visible))
         label = f"{card.label}-"
         # Room for the digits, or for the label and the number above them.
-        inner = max(card.length + card.per_line - 1, len(label) + 3)
-        full = inner + 16
+        inner = max(card.columns, len(label) + 3)
 
-        def row(mark: str, segments: list, count: str = "") -> tuple:
-            used = sum(len(text) for text, _ in segments)
-            end = " " * (inner + 3 - used) + f"{count:>6}│"
-            return [(f"│ {mark} ", PLAIN), *segments, (end, PLAIN)], PLAIN
+        def row(mark: str, cells: list, count: str = "") -> tuple:
+            end = " " * (inner + 3 - len(cells)) + f"{count:>6}│"
+            return [(f"│ {mark} ", PLAIN), *cells, (end, PLAIN)], PLAIN
 
-        edge = "─" * (full - 2)
+        edge = "─" * (inner + 14)
         lines = [*above, (f"╭{edge}╮", PLAIN)]
         here = "▶" if line == -1 else " "
         number = "•" * len(card.number) if self.hidden else card.number
-        lines.append(row(f"{here}  ", [(label, PLAIN), (number, BOLD), ("-", PLAIN)]))
+        cells = [(c, PLAIN) for c in label] + [(c, BOLD) for c in number]
+        lines.append(row(f"{here}  ", [*cells, ("-", PLAIN)]))
         if line == -1:
             self.cursor = len(lines) - 1, 6 + len(label) + place
+        bad_lines = card.bad_lines()
         for at in range(self.first, self.first + visible):
-            segments, wrong = [], False
-            text = card.line(at)
+            text, expected = card.line(at), card.expected_in(at)
+            cells = [(character, PLAIN) for character in card.row(at)]
+            wrong = at in bad_lines
             for index, character in enumerate(text):
-                if index and index % card.group == 0:
-                    segments.append((" ", PLAIN))
-                bad = character not in HEX or at * card.length + index >= card.expected
-                wrong = wrong or bad
-                shown = "•" if self.hidden and not bad else character
-                segments.append(
-                    (shown, WRONG if bad else BOLD if at == line else PLAIN)
-                )
+                strange = character not in HEX or index >= expected
+                wrong = wrong or strange
+                # In a line that does not match, its check characters stand out.
+                strange = strange or (at in bad_lines and index >= card.digits_in(at))
+                style = WRONG if strange else BOLD if at == line else PLAIN
+                shown = "•" if self.hidden and character in HEX else character
+                cells[card.column(at, index)] = shown, style
             mark = "▶" if at == line else " "
-            count = f"{len(text)}/{card.expected_in(at)}{'!' if wrong else ' '}"
-            lines.append(row(f"{mark}{at + 1:>2}", segments, count))
+            count = f"{len(text)}/{expected}{'!' if wrong else ' '}"
+            lines.append(row(f"{mark}{at + 1:>2}", cells, count))
             if at == line:
-                gaps = min(place // card.group, card.per_line - 1)
-                self.cursor = len(lines) - 1, 6 + place + gaps
+                self.cursor = len(lines) - 1, 6 + card.column(at, place)
         if self.first + visible < card.shown_lines:
             edge = edge[:-4] + " … ─"
         lines.append((f"╰{edge}╯", PLAIN))
         return lines + below
+
+    def _wrapped(self, text: str, width: int, style: str) -> list:
+        """At most two lines, so that the box keeps its room."""
+        wrapped = textwrap.wrap(text, width, max_lines=2, placeholder=" …", **WRAP)
+        return [(line, style) for line in wrapped]
 
     def _choice(self, allowed: list[str], prompt: list, keys: list) -> str:
         self.keyboard.forget()

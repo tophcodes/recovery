@@ -14,11 +14,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from .keyboard import Keyboard
 from .plain import Plain
-from .shares import combine, rows
+from .shares import combine, printed
 from .texts import Texts
 
 # With many shares, testing every combination would take minutes.
@@ -140,15 +141,14 @@ class Ceremony:
         return count
 
     def card(self, number: int, share: str, set_id: str) -> str:
-        layout = self.shares["groupLength"], self.shares["groupsPerLine"]
-        label, digits = share.rsplit("-", 1)
         lines = [
             self.texts("split_card", number=number),
             self.texts("split_card_scheme", id=set_id),
             "",
-            f"{label}-",
-            *rows(digits, *layout),
+            *printed(self.shares, share),
         ]
+        if self.shares["checkCharacters"]:
+            lines += ["", *textwrap.wrap(self.texts("split_card_check"), 60)]
         if self.shares["cardText"]:
             lines += ["", *self.shares["cardText"]]
         return "\n".join(lines) + "\n"

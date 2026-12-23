@@ -15,7 +15,7 @@ class Screen:
         self.stream = pyte.Stream(self.page)
         self.raw = ""
         self.card = "Karte {} von 3"
-        self.full = "Vollständig."
+        self.full = "Vollständig"
         # Gets everything the program writes, for a recording.
         self.copy = copy
         self.child = pexpect.spawn(

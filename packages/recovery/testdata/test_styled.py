@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from driver import SHARES, printed_lines
+from driver import SHARES, check_of, printed_lines, raw_lines
 from screen import Screen
 from test_recovery import in_files, no_share_in, work
 
@@ -39,6 +39,11 @@ def framed(screen: Screen) -> None:
     assert "Strg+C" in lines[23]
     # Every page of the program fits, down to the empty line above the frame.
     assert not lines[21].strip()
+
+
+def typed(share: str) -> str:
+    """The lines of the card without what sets the characters apart."""
+    return re.sub("[ =]", "", "".join(printed_lines(share)[1:]))
 
 
 def shown(screen: Screen, share: str) -> list[bool]:
@@ -98,12 +103,12 @@ def test_styled_pages():
 def test_box_looks_like_the_card():
     screen = first_card()
     screen.sees("Schaut niemand zu, wird kein Bildschirm geteilt?")
-    digits = SHARES[0].split("-")[2]
+    screen.sees("Tippe jede Zeile samt den zwei Prüfzeichen am Ende ab.")
     # Typed without any space, in capitals.
-    screen.types("1" + digits.upper())
-    screen.sees("Vollständig.")
+    screen.types("1" + typed(SHARES[0]).upper())
+    screen.sees("Vollständig")
     assert shown(screen, SHARES[0]) == [True] * 8
-    assert [line.split()[-1] for line in screen.box[1:]] == ["24/24"] * 6 + ["4/4"]
+    assert [line.split()[-1] for line in screen.box[1:]] == ["26/26"] * 6 + ["6/6"]
     framed(screen)
     assert {len(line) for line in screen.box} == {screen.edge}
     screen.types("\t")
@@ -114,18 +119,19 @@ def test_box_looks_like_the_card():
     screen.sees(printed_lines(SHARES[0])[1])
     # Ctrl+U empties it.
     screen.types("\x15")
-    screen.sees("0/24")
+    screen.sees("0/26")
     no_share_in("".join(screen.page.display))
 
 
 def test_box_edited_in_the_middle():
     screen = first_card()
-    digits = SHARES[0].split("-")[2]
-    screen.types("1" + digits[:50] + "g" + digits[50:90])
+    text = typed(SHARES[0])
+    screen.types("1" + text[:54] + "g" + text[54:90])
     screen.sees("Zeile 3, Zeichen 3 gibt es auf keiner Karte.")
-    assert screen.reversed == "g"
+    screen.sees("13/26")
+    assert screen.reversed.startswith("g")
     # The line of the cursor has one mark, the wrong line has another.
-    assert screen.box[3].endswith("24/24!")
+    assert screen.box[3].endswith("26/26!")
     assert screen.box[4].startswith(" ▶ 4")
     assert "!" not in screen.box[4]
     for key in (UP, HOME, RIGHT, RIGHT):
@@ -139,14 +145,14 @@ def test_box_edited_in_the_middle():
     cursor = screen.page.cursor
     assert screen.page.buffer[cursor.y][cursor.x].underscore
     screen.child.send(DELETE)
-    screen.sees(f"Noch {148 - 90} Zeichen, weiter in Zeile 4 von 7.")
+    screen.sees(f"Noch {len(text) - 90} Zeichen, weiter in Zeile 4 von 7.")
     assert screen.reversed == ""
     # Left and backspace take out a right one, which is then typed again.
-    screen.child.send(LEFT + "\x7f" + digits[48])
+    screen.child.send(LEFT + "\x7f" + text[52])
     for key in (DOWN, DOWN, END):
         screen.child.send(key)
-    screen.types(digits[90:])
-    screen.sees("Vollständig.")
+    screen.types(text[90:])
+    screen.sees("Vollständig")
     assert shown(screen, SHARES[0]) == [True] * 8
     # Enter does nothing before the card is complete.
     screen.child.send("\x7f\r")
@@ -154,22 +160,67 @@ def test_box_edited_in_the_middle():
     screen.sees("Karte 1 von 3")
 
 
+def test_box_finds_a_wrong_digit():
+    """Every character is one that cards have, only the check finds it."""
+    screen = first_card()
+    text = typed(SHARES[1])
+    at = 26 + text[26:].index("b")
+    wrong = text[:at] + "6" + text[at + 1 :]
+    screen.types("2" + wrong[:51])
+    screen.sees("Noch 111 Zeichen, weiter in Zeile 2 von 7.")
+    # At once, with the last character of the line.
+    screen.types(wrong[51])
+    screen.sees("Zeile 2 passt nicht zu ihren Prüfzeichen, den letzten zwei.")
+    assert screen.reversed == text[50:52]
+    assert screen.box[2].endswith("26/26!")
+    screen.types(wrong[52:])
+    screen.sees("6/6")
+    framed(screen)
+    # Such a card cannot be confirmed.
+    screen.types("\r")
+    screen.watch(0.5)
+    screen.sees("Karte 1 von 3")
+    screen.sees("Zeile 2 passt nicht")
+    for key in [UP] * 5 + [HOME] + [RIGHT] * (at - 26) + [DELETE, "b"]:
+        screen.child.send(key)
+    screen.sees("Vollständig, alle Prüfzeichen passen.")
+    assert screen.reversed == ""
+    screen.types("\r")
+    screen.sees("Karte 2 von 3")
+
+
+def test_box_without_check_characters():
+    """For cards that were made without them."""
+    screen = first_card("unchecked")
+    screen.sees("Tippe die Karte ab.")
+    assert "Prüfzeichen" not in screen.text
+    screen.types("".join(raw_lines(SHARES[0])))
+    screen.sees("Vollständig. Vergleiche noch einmal jede Zeile")
+    assert [line.split()[-1] for line in screen.box[1:]] == ["24/24"] * 6 + ["4/4"]
+    box = "\n".join(screen.box)
+    assert "=" not in box
+    assert all(line in box for line in raw_lines(SHARES[0]))
+    screen.types("\r")
+    screen.sees("Karte 2 von 3")
+
+
 def test_box_pasted_and_reopened():
     screen = first_card()
     screen.pastes("\n".join(printed_lines(SHARES[0])).upper())
-    screen.sees("Vollständig.")
+    screen.sees("Vollständig")
     screen.types("\r")
     screen.sees("Karte 2 von 3")
     screen.pastes(SHARES[0])
     screen.sees("Karte Nummer 1 hast du schon eingegeben.")
-    lines = printed_lines(SHARES[1])
+    # The line of ssss itself, in which nothing finds a wrong digit.
+    lines = raw_lines(SHARES[1])
     wrong = ("0" if lines[4][0] != "0" else "1") + lines[4][1:]
     screen.pastes(" ".join([lines[0] + lines[1], *lines[2:4], wrong, *lines[5:]]))
-    screen.sees("Vollständig.")
+    screen.sees("Vollständig")
     screen.types("\r")
     screen.sees("Karte 3 von 3")
     screen.pastes(SHARES[2])
-    screen.sees("Vollständig.")
+    screen.sees("Vollständig")
     screen.types("\r")
     screen.sees("ergeben keinen Schlüssel")
     screen.sees("Welche Karte ansehen? 1, 2, 3 oder Enter für alle:")
@@ -188,15 +239,18 @@ def test_box_pasted_and_reopened():
 def test_box_scrolls():
     """154 digits in 39 short lines, and eleven cards of a post-quantum key."""
     screen = start("narrow")
-    screen.card, screen.full = "Card {} of 11", "Complete."
+    screen.card, screen.full = "Card {} of 11", "Complete"
     screen.sees("Get the cards ready.")
     screen.types("\r")
     screen.sees("Card 1 of 11")
-    screen.types("01" + "0123456789abcdef" * 9 + "0123456789")
-    screen.sees("Complete.")
+    digits = "0123456789abcdef" * 9 + "0123456789"
+    lines = [digits[at : at + 4] for at in range(0, 154, 4)]
+    checked = (line + check_of(1, at, line) for at, line in enumerate(lines, 1))
+    screen.types("01" + "".join(checked))
+    screen.sees("Complete")
     assert not screen.page.display[21].strip()
     assert screen.box[-1].startswith(" ▶39 89")
-    assert "2/2" in screen.box[-1]
+    assert "4/4" in screen.box[-1]
     assert len({len(line) for line in screen.box}) == 1
     for _ in range(45):
         screen.child.send(UP)
@@ -212,26 +266,26 @@ def test_box_scrolls():
 def test_box_with_a_long_key():
     """The same lines as printed, with the last one half as long."""
     screen = start("post_quantum")
-    screen.card, screen.full = "Card {} of 11", "Complete."
+    screen.card, screen.full = "Card {} of 11", "Complete"
     screen.sees("Get the cards ready.")
     screen.types("\r")
     for position in range(1, 11):
-        screen.types_share(
-            position, f"spare-{position:02}-{'0123456789ab' * 12}{position:010}"
-        )
+        share = f"spare-{position:02}-{'0123456789ab' * 12}{position:010}"
+        screen.types_share(position, share)
     screen.sees("Card 11 of 11")
     screen.sees("Already here: card number 1, 2, 3, 4, 5, 6, 7, 8, 9, 10")
-    screen.types("11" + "0123456789ab" * 12 + "0123456789")
-    screen.sees("Complete.")
+    share = f"spare-11-{'0123456789ab' * 12}0123456789"
+    screen.types("".join(printed_lines(share)))
+    screen.sees("Complete")
     assert len(screen.box) == 8
-    assert "10/10" in screen.box[-1]
+    assert "12/12" in screen.box[-1]
     assert not screen.page.display[21].strip()
 
 
 @pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 def test_nothing_left_after_a_signal(how):
     screen = first_card()
-    screen.types(SHARES[0][len("breakglass-") : -4])
+    screen.types("1" + typed(SHARES[0])[:-4])
     screen.sees("Noch 4 Zeichen")
     if how == signal.SIGINT:
         screen.child.send("\x03")
@@ -253,7 +307,7 @@ def test_nothing_left_after_a_crash():
     broken.write_text(json.dumps(config))
     screen = first_card("current", "--config", str(broken))
     screen.pastes(SHARES[0])
-    screen.sees("Vollständig.")
+    screen.sees("Vollständig")
     screen.types("\r")
     screen.watch(3)
     assert "KeyError" in screen.raw
@@ -288,7 +342,7 @@ def test_scrollback_of_a_real_terminal():
     sees("Karte 1 von 3")
     tmux("load-buffer", "-", text="\n".join(printed_lines(SHARES[0])))
     tmux("paste-buffer", "-p")
-    sees("Vollständig.")
+    sees("Vollständig")
     sees(printed_lines(SHARES[0])[2])
     tmux("send-keys", "C-c")
     sees("gone")

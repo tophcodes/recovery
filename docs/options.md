@@ -338,6 +338,16 @@ Lines that `split` adds below every share. Whoever finds a card can read them.
   ]
   ```
 
+## `shares.checkCharacters`
+
+Whether every line on a card ends in two check characters, a CRC-8 of
+its digits, its number and the number of the card. The program names a
+line with a mistake. Set it to false for cards made without them. ssss
+does not know them: with ssss alone, leave them out.
+
+- Type: boolean
+- Default: `true`
+
 ## `shares.groupLength`
 
 Digits in a group. The cards and the box for typing them in have the same groups and lines.
@@ -347,7 +357,7 @@ Digits in a group. The cards and the box for typing them in have the same groups
 
 ## `shares.groupsPerLine`
 
-Groups in a line. A line may have at most 36 characters with its spaces.
+Groups in a line. A line may have at most 36 characters, with its spaces and check characters.
 
 - Type: integer between 1 and 12 (both inclusive)
 - Default: `6`

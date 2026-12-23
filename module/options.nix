@@ -163,7 +163,17 @@ in {
       groupsPerLine = mkOption {
         type = types.ints.between 1 12;
         default = 6;
-        description = "Groups in a line. A line may have at most 36 characters with its spaces.";
+        description = "Groups in a line. A line may have at most 36 characters, with its spaces and check characters.";
+      };
+      checkCharacters = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Whether every line on a card ends in two check characters, a CRC-8 of
+          its digits, its number and the number of the card. The program names a
+          line with a mistake. Set it to false for cards made without them. ssss
+          does not know them: with ssss alone, leave them out.
+        '';
       };
       cardText = mkOption {
         type = types.listOf types.str;
@@ -408,8 +418,17 @@ in {
     ++ [
       {
         shares = true;
-        wrong = cfg.shares.groupsPerLine * (cfg.shares.groupLength + 1) - 1 > 36;
-        message = "shares: ${toString cfg.shares.groupsPerLine} groups of ${toString cfg.shares.groupLength} digits do not fit into a line of 36 characters.";
+        wrong =
+          cfg.shares.groupsPerLine
+          * (cfg.shares.groupLength + 1)
+          - 1
+          + (
+            if cfg.shares.checkCharacters
+            then 5
+            else 0
+          )
+          > 36;
+        message = "shares: ${toString cfg.shares.groupsPerLine} groups of ${toString cfg.shares.groupLength} digits do not fit into a line of 36 characters${lib.optionalString cfg.shares.checkCharacters " with its check characters"}.";
       }
     ]
     ++ map (step: {

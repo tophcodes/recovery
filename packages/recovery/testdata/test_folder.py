@@ -89,7 +89,7 @@ def test_own_sprites_and_title():
     assert screen.page.display[0].startswith("  PHOTO RECOVERY ")
     assert "[7] Broken" in "\n".join(screen.page.display)
     screen.types("\r")
-    screen.card, screen.full = "Card {} of 2", "Complete."
+    screen.card, screen.full = "Card {} of 2", "Complete"
     for position, share in enumerate(FOLDER[:2], 1):
         screen.types_share(position, share)
     screen.sees("Are you alone?")

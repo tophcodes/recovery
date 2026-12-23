@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from driver import FOLDER, OTHER, SHARES, Reader, login, printed_lines
+from driver import FOLDER, OTHER, SHARES, Reader, login, printed_lines, raw_lines
 
 
 def start(which: str = "current", **options) -> Reader:
@@ -36,7 +36,7 @@ def no_share_in(text: str) -> None:
 
 def in_files(shares: list[str]) -> list[Path]:
     """Files that hold a part of a share, apart from the test data."""
-    parts = [line for share in shares for line in printed_lines(share)[1:-1]]
+    parts = [line for share in shares for line in raw_lines(share)[1:-1]]
     parts += [part.replace(" ", "") for part in parts]
     found = []
     for top in (os.environ["TMPDIR"], os.environ["HOME"], "/dev/shm"):
@@ -95,25 +95,35 @@ def test_mistyped_share():
     reader.types(first[0])
     reader.sees("Zeile 1 von 7:")
     reader.types(first[1][:-1])
-    reader.sees("Zeile 1 hat 23 Zeichen, auf der Karte sind es 24.")
+    reader.sees("Zeile 1 hat 25 Zeichen, auf der Karte sind es 26.")
     reader.types("g" + first[1][1:])
     reader.sees("Zeile 1, Zeichen 1 gibt es auf keiner Karte.")
-    for line in first[1:]:
+    for line in first[1:3]:
         reader.types(line.upper())
-    reader.sees("Stimmt alles?")
+    # A character that cards have, in the wrong place.
+    reader.sees("Zeile 3 von 7:")
+    reader.types(("6" if first[3][0] != "6" else "b") + first[3][1:])
+    reader.sees("^^")
+    reader.sees("Zeile 3 passt nicht zu ihren Prüfzeichen")
+    reader.sees("Mit Enter tippst du Zeile 3 neu.")
     reader.types("")
-    reader.sees("Karte 2 von 3")
-    reader.types("1")
-    reader.sees("Karte Nummer 1 hast du schon eingegeben.")
-    lines = printed_lines(SHARES[1])
-    wrong = ("0" if lines[3][0] != "0" else "1") + lines[3][1:]
-    for line in (*lines[:3], wrong, *lines[4:]):
+    reader.sees("Zeile 3 von 7:")
+    for line in first[3:]:
         reader.types(line)
     reader.sees("Stimmt alles?")
     # Another line gets typed again without the rest.
     reader.types("5")
     reader.sees("Zeile 5 von 7:")
-    reader.types(lines[5])
+    reader.types(first[5])
+    reader.sees("Stimmt alles?")
+    reader.types("")
+    reader.sees("Karte 2 von 3")
+    reader.types("1")
+    reader.sees("Karte Nummer 1 hast du schon eingegeben.")
+    # The line of ssss itself has no check characters to find the mistake.
+    lines = raw_lines(SHARES[1])
+    wrong = ("0" if lines[3][0] != "0" else "1") + lines[3][1:]
+    reader.types("".join([*lines[:3], wrong, *lines[4:]]))
     reader.sees("Stimmt alles?")
     reader.types("")
     reader.shares_from(3, [SHARES[2]])
@@ -134,6 +144,22 @@ def test_mistyped_share():
     assert text.count("Diese schlichte Anzeige löscht nicht, was du tippst.") == 1
     assert text.count("Schaut niemand zu") == 1
     assert "AGE-SECRET" not in reader.output()
+
+
+def test_wrong_card_number():
+    """The first line shows it, and the number can be changed alone."""
+    reader = begin()
+    reader.sees("Nummer der Karte")
+    reader.types("2")
+    reader.types(printed_lines(SHARES[0])[1])
+    reader.sees("und oben die Nummer 2.")
+    reader.sees("Mit Enter tippst du Zeile 1 neu.")
+    reader.types("0")
+    reader.sees("Nummer der Karte")
+    reader.types("1")
+    for line in printed_lines(SHARES[0])[2:]:
+        reader.types(line)
+    reader.sees("Stimmt alles?")
 
 
 def test_start_a_card_over():
