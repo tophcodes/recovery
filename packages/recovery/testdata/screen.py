@@ -52,6 +52,8 @@ class Screen:
 
     def resize(self, columns: int, lines: int) -> None:
         self.page.resize(lines, columns)
+        # An empty page, so that nothing old counts as the new picture.
+        self.page.erase_in_display(2)
         self.child.setwinsize(lines, columns)
 
     def words(self, part: slice = MAIN) -> str:
@@ -70,6 +72,16 @@ class Screen:
         while text not in self.text:
             assert time.monotonic() < end, "\n".join(self.page.display)
             self.watch(0.05)
+        # The rest of the same picture may still be on its way.
+        self.watch(0.05)
+
+    def redrawn(self) -> None:
+        """Waits for the first picture after a change of the size."""
+        end = time.monotonic() + 30
+        while not self.page.display[-1].strip():
+            assert time.monotonic() < end, "\n".join(self.page.display)
+            self.watch(0.05)
+        self.watch(0.3)
 
     def types(self, text: str, pause: float = 0) -> None:
         for key in text:

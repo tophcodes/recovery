@@ -117,8 +117,8 @@ def test_resize():
     screen.sees("weiter in Zeile 3")
     for size in ((150, 45), (100, 30), (80, 24)):
         screen.resize(*size)
+        screen.redrawn()
         screen.sees("weiter in Zeile 3")
-        screen.watch(0.3)
         display = screen.page.display
         assert display[0].rstrip().endswith(time.strftime(":%M", time.gmtime()))
         assert "Esc" in display[-1]
