@@ -41,8 +41,27 @@ in rec {
         };
     };
 
-  # The program that opens the backups.
-  recovery = pkgs: config: let
+  # The configuration as a file. Whatever holds a share does not get built.
+  configFile = pkgs: name: data:
+    pkgs.runCommand "${name}.json" {
+      json = builtins.toJSON data;
+      passAsFile = ["json"];
+    } ''
+      # As ssss prints it, or as the lines of a card.
+      if sed 's/\\n//g' $jsonPath | tr -d ' =' | grep -qE '[0-9]-?[0-9a-f]{100}'; then
+        echo "${name}: the configuration contains a share. Remove it, everybody could read it." >&2
+        exit 1
+      fi
+      cp $jsonPath $out
+    '';
+
+  recovery = pkgs: config: launcher pkgs config {};
+
+  # The program that opens the backups. `entry` is the Python module to start.
+  launcher = pkgs: config: {
+    entry ? "recovery",
+    environment ? python pkgs,
+  }: let
     steps =
       map (entry: let
         kind = lib.head (lib.attrNames entry);
@@ -65,6 +84,7 @@ in rec {
       inherit (config) name title texts testData sprites backups;
       shares = shares config;
       guide = steps;
+      inherit (config.adventure) scenarios rooms;
     };
     # Fails at build time on a file that is no age file, for example one that
     # was added without being encrypted.
@@ -88,14 +108,14 @@ in rec {
         ++ lib.optional (uses "git") pkgs.git
         ++ lib.optionals (uses "vaultwarden") [pkgs.openssl pkgs.sqlite pkgs.vaultwarden];
       runtimeEnv =
-        python pkgs
+        environment
         // {
           # A fresh system may have no certificates where restic looks.
           SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
         };
       text = ''
-        exec ${lib.getExe pkgs.python3} -B -m recovery \
-          --config ${pkgs.writeText "${config.name}.json" (builtins.toJSON data)} \
+        exec ${lib.getExe pkgs.python3} -B -m ${entry} \
+          --config ${configFile pkgs config.name data} \
           --access ${access} "$@"
       '';
       meta = {

@@ -324,6 +324,337 @@ Name of the command and of its working directory.
 - Type: string matching the pattern [a-z0-9][a-z0-9-]*
 - Default: `"recovery"`
 
+## `recoveryRooms.<name>.checklist`
+
+Whether the reader ticks off the steps.
+
+- Type: boolean
+- Default: `false`
+
+## `recoveryRooms.<name>.end`
+
+Whether the way may end here. Every room needs a way to such a room.
+
+- Type: boolean
+- Default: `false`
+
+## `recoveryRooms.<name>.exits`
+
+The ways out, at most 6. The progress line follows the first one.
+
+- Type: list of (submodule)
+- Default: `[ ]`
+
+## `recoveryRooms.<name>.exits.*.label`
+
+What the reader chooses.
+
+- Type: string
+
+## `recoveryRooms.<name>.exits.*.to`
+
+The `id` of the next room.
+
+- Type: string
+
+## `recoveryRooms.<name>.greeting`
+
+What the sprite says. Not shown beside a warning.
+
+- Type: null or string
+- Default: `null`
+
+## `recoveryRooms.<name>.help`
+
+What the help key shows first in this room.
+
+- Type: null or string
+- Default: `null`
+
+## `recoveryRooms.<name>.needs`
+
+What the reader needs here.
+
+- Type: list of string
+- Default: `[ ]`
+
+## `recoveryRooms.<name>.run`
+
+The `id` of a step of the guide that runs here, or `shares`, `access`
+or `menu`. After a success the program goes on through the exit. If
+the backups are still closed, it asks for the shares first.
+
+- Type: null or string
+- Default: `null`
+- Example: `"photos"`
+
+## `recoveryRooms.<name>.sprite.expression`
+
+How the sprite looks.
+
+- Type: one of "joy", "wide", "wink", "curious", "startled", "calm"
+- Default: `"wide"`
+
+## `recoveryRooms.<name>.sprite.pose`
+
+What the sprite does.
+
+- Type: one of "rest", "wave", "cheer", "point", "carry", "shrug", "hide", "search"
+- Default: `"wave"`
+
+## `recoveryRooms.<name>.steps`
+
+What to do in this room, in order.
+
+- Type: list of (submodule)
+- Default: `[ ]`
+
+## `recoveryRooms.<name>.steps.*.command`
+
+A command to type, shown on a line of its own.
+
+- Type: null or string
+- Default: `null`
+
+## `recoveryRooms.<name>.steps.*.text`
+
+One thing to do.
+
+- Type: string
+
+## `recoveryRooms.<name>.steps.*.warning`
+
+Something that can go wrong at this step.
+
+- Type: null or string
+- Default: `null`
+
+## `recoveryRooms.<name>.text`
+
+Text at the top of the room.
+
+- Type: string
+- Default: `""`
+
+## `recoveryRooms.<name>.title`
+
+Title of the room. The progress line shows its first 15 characters.
+
+- Type: string
+
+## `recoveryRooms.<name>.warning`
+
+Something that can go wrong here. A room with a warning shows no sprite.
+
+- Type: null or string
+- Default: `null`
+
+## `rooms`
+
+The rooms of your scenarios by `id`. The recovery has the rooms `ready`,
+`shares`, `access`, one for each step of the guide under the step's
+`id`, and `menu`. Exits may lead there.
+
+- Type: attribute set of (submodule)
+- Default: `{ }`
+- Example:
+
+  ```nix
+  {
+    "P-01" = {
+      title = "Look around";
+      exits = [ { label = "The street is dark"; to = "P-02"; } ];
+    };
+    "P-02" = { title = "Wait"; end = true; };
+  }
+  ```
+
+## `rooms.<name>.checklist`
+
+Whether the reader ticks off the steps.
+
+- Type: boolean
+- Default: `false`
+
+## `rooms.<name>.end`
+
+Whether the way may end here. Every room needs a way to such a room.
+
+- Type: boolean
+- Default: `false`
+
+## `rooms.<name>.exits`
+
+The ways out, at most 6. The progress line follows the first one.
+
+- Type: list of (submodule)
+- Default: `[ ]`
+
+## `rooms.<name>.exits.*.label`
+
+What the reader chooses.
+
+- Type: string
+
+## `rooms.<name>.exits.*.to`
+
+The `id` of the next room.
+
+- Type: string
+
+## `rooms.<name>.greeting`
+
+What the sprite says. Not shown beside a warning.
+
+- Type: null or string
+- Default: `null`
+
+## `rooms.<name>.help`
+
+What the help key shows first in this room.
+
+- Type: null or string
+- Default: `null`
+
+## `rooms.<name>.needs`
+
+What the reader needs here.
+
+- Type: list of string
+- Default: `[ ]`
+
+## `rooms.<name>.run`
+
+The `id` of a step of the guide that runs here, or `shares`, `access`
+or `menu`. After a success the program goes on through the exit. If
+the backups are still closed, it asks for the shares first.
+
+- Type: null or string
+- Default: `null`
+- Example: `"photos"`
+
+## `rooms.<name>.sprite.expression`
+
+How the sprite looks.
+
+- Type: one of "joy", "wide", "wink", "curious", "startled", "calm"
+- Default: `"wide"`
+
+## `rooms.<name>.sprite.pose`
+
+What the sprite does.
+
+- Type: one of "rest", "wave", "cheer", "point", "carry", "shrug", "hide", "search"
+- Default: `"wave"`
+
+## `rooms.<name>.steps`
+
+What to do in this room, in order.
+
+- Type: list of (submodule)
+- Default: `[ ]`
+
+## `rooms.<name>.steps.*.command`
+
+A command to type, shown on a line of its own.
+
+- Type: null or string
+- Default: `null`
+
+## `rooms.<name>.steps.*.text`
+
+One thing to do.
+
+- Type: string
+
+## `rooms.<name>.steps.*.warning`
+
+Something that can go wrong at this step.
+
+- Type: null or string
+- Default: `null`
+
+## `rooms.<name>.text`
+
+Text at the top of the room.
+
+- Type: string
+- Default: `""`
+
+## `rooms.<name>.title`
+
+Title of the room. The progress line shows its first 15 characters.
+
+- Type: string
+
+## `rooms.<name>.warning`
+
+Something that can go wrong here. A room with a warning shows no sprite.
+
+- Type: null or string
+- Default: `null`
+
+## `scenarios`
+
+What the reader can choose after the start screen. A list of your own replaces the default, so name the recovery in it.
+
+- Type: non-empty (list of (submodule))
+- Default: one scenario that runs the guide
+- Example:
+
+  ```nix
+  [
+    { id = "recovery"; title = "Everything is gone"; start = "ready"; }
+    { id = "power"; title = "No power"; start = "P-01"; }
+  ]
+  ```
+
+## `scenarios.*.greeting`
+
+What the sprite says beside the list.
+
+- Type: null or string
+- Default: `null`
+
+## `scenarios.*.id`
+
+Name of the scenario. Printed instructions can refer to it.
+
+- Type: string matching the pattern [A-Za-z0-9][A-Za-z0-9._-]*
+
+## `scenarios.*.sprite.expression`
+
+How the sprite looks.
+
+- Type: one of "joy", "wide", "wink", "curious", "startled", "calm"
+- Default: `"wide"`
+
+## `scenarios.*.sprite.pose`
+
+What the sprite does.
+
+- Type: one of "rest", "wave", "cheer", "point", "carry", "shrug", "hide", "search"
+- Default: `"wave"`
+
+## `scenarios.*.start`
+
+The `id` of the first room. The recovery itself starts in `ready`.
+
+- Type: string
+
+## `scenarios.*.text`
+
+What the scenario is for, shown beside the list.
+
+- Type: string
+- Default: `""`
+
+## `scenarios.*.title`
+
+Title in the list.
+
+- Type: string
+
 ## `shares.cardText`
 
 Lines that `split` adds below every share. Whoever finds a card can read them.
@@ -417,6 +748,13 @@ Pictures for the pose `carry`, shown in turn. Each is a list of lines.
 Pictures for the pose `wave`, shown in turn. Each is a list of lines.
 
 - Type: non-empty (list of non-empty (list of string))
+
+## `sprites.motion`
+
+Whether anything moves. The key M stops and starts it while the program runs.
+
+- Type: boolean
+- Default: `true`
 
 ## `testData`
 

@@ -71,6 +71,8 @@
     description = "Name of the backup in `backups`.";
   };
 in {
+  imports = [./rooms.nix];
+
   options = {
     name = mkOption {
       type = types.strMatching "[a-z0-9][a-z0-9-]*";
@@ -127,6 +129,11 @@ in {
         });
         default = null;
         description = "Pictures that replace the built-in soot sprite. All have the same number of lines, at most 9.";
+      };
+      motion = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Whether anything moves. The key M stops and starts it while the program runs.";
       };
     };
 
