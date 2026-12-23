@@ -14,6 +14,10 @@ test:
 demo *args:
     nix run .#demo -- {{ args }}
 
+# record the demo again, into docs/
+record:
+    install -m 644 "$(nix build --no-link --print-out-paths .#demo-recording)"/demo.* docs/
+
 # format all files
 fmt:
     treefmt

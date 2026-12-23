@@ -38,7 +38,10 @@ in {
     backups =
       pkgs.runCommand "recovery-test-backups" {
         nativeBuildInputs = with pkgs; [age curl git nodejs restic sqlite ssss vaultwarden];
-        testdata = ./testdata;
+        testdata = lib.fileset.toSource {
+          root = ./testdata;
+          fileset = lib.fileset.unions [./testdata/account.mjs ./testdata/fixture.sh ./testdata/register.mjs ./testdata/shares.txt];
+        };
         access = ./access;
       } ''
         export HOME=$TMPDIR
@@ -89,7 +92,40 @@ in {
         python -m pytest -q -p no:cacheprovider -k '${name}'
         touch $out
       '';
-    checks = lib.listToAttrs (map (name: lib.nameValuePair name (runTest name)) tests);
+    demoTools = [
+      (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte]))
+      pkgs.asciinema
+      pkgs.asciinema-agg
+    ];
+    # The build has no home, user or network of a real computer, so none can
+    # end up in the recording.
+    playDemo = arguments: ''
+      export HOME=/tmp/demo DEMO_DIRECTORY=/tmp/recovery SHELL=/bin/sh
+      mkdir -p $HOME
+      demo="python3 ${./testdata}/demo.py ${programs.current} ${arguments}"
+    '';
+    recording =
+      pkgs.runCommand "recovery-demo-recording" {nativeBuildInputs = demoTools;} ''
+        ${playDemo ""}
+        mkdir $out
+        asciinema rec --headless --return --quiet --window-size 80x24 \
+          --idle-time-limit 2 --title "Recovery with test data" --command "$demo" $out/demo.cast
+        agg --quiet --font-dir ${pkgs.dejavu_fonts}/share/fonts --font-family "DejaVu Sans Mono" \
+          --theme asciinema --font-size 14 --line-height 1.2 --fps-cap 8 --idle-time-limit 2 $out/demo.cast $out/demo.gif
+      '';
+
+    demoChecks = {
+      demo-runs = pkgs.runCommand "recovery-demo-runs" {nativeBuildInputs = demoTools;} ''
+        ${playDemo "--fast"}
+        $demo >/dev/null
+        touch $out
+      '';
+      demo-private = pkgs.runCommand "recovery-demo-private" {nativeBuildInputs = [pkgs.python3];} ''
+        python3 ${./testdata}/check_recording.py ${../../docs}/demo.cast ${../../docs}/demo.gif
+        touch $out
+      '';
+    };
+    checks = demoChecks // lib.listToAttrs (map (name: lib.nameValuePair name (runTest name)) tests);
   in {
     packages =
       {
@@ -97,13 +133,20 @@ in {
         default = recovery;
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        demo-recording = recording;
         recovery-tests = pkgs.linkFarm "recovery-tests" checks;
         # The program with the test backups and the shares to type.
         demo = pkgs.writeShellApplication {
           name = "recovery-demo";
           text = ''
-            echo "Drei Karten für die Übung (Konto test@example.com, Master-Passwort nur-ein-test):"
+            echo "Übung mit Testdaten. Die drei Karten zum Abtippen oder Kopieren:"
             head -n 3 ${./testdata/shares.txt}
+            echo "In einem zweiten Terminal zeigt sie dir: cat ${./testdata/shares.txt}"
+            echo "Der Übungstresor gehört test@example.com, Master-Passwort: nur-ein-test"
+            read -r -p "Weiter mit Enter. "
+            # Nothing of the exercise lands in the real home directory.
+            export HOME=''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo-home
+            mkdir -p "$HOME"
             exec ${programs.current} --directory "''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo" "$@"
           '';
         };

@@ -16,9 +16,16 @@ The program asks for the shares, rebuilds the key, decrypts the access data in
 starts Vaultwarden on this computer. It only reads the backups. Everything it
 writes lies in one directory, which it deletes at the end if the reader agrees.
 
+![The program with test data](docs/demo.gif)
+
 ## Try it
 
 `nix run .#demo` prints three test shares and runs the program on test backups.
+On a terminal of at least 80 by 24 it draws a fixed page. `--plain` prints lines
+instead, and so does every terminal without UTF-8, with `NO_COLOR` or too small.
+
+`just record` plays `testdata/demo.py` in the build sandbox and writes the
+recording `docs/demo.cast` and the picture `docs/demo.gif`.
 
 ## What is public here
 
