@@ -21,9 +21,27 @@ def work() -> Path:
 
 def begin(which: str = "current") -> Reader:
     reader = start(which)
-    reader.sees("Weiter mit Enter")
-    reader.types("")
+    enter(reader)
     return reader
+
+
+def enter(reader: Reader, question: str = "Möchtest du anfangen?") -> None:
+    """The start, the first scenario, and out of its first room."""
+    reader.sees(f"{question} [j/n]")
+    reader.types("j")
+    reader.sees("beenden:")
+    reader.types("1")
+    reader.sees("1 Leg die Karten bereit.")
+    reader.sees("beenden:")
+    reader.types("1")
+
+
+def gives_up(reader: Reader) -> None:
+    """Out of the question that follows a failure."""
+    reader.sees("3 Beenden")
+    reader.sees("beenden:")
+    reader.types("3")
+    assert reader.ends() == 1
 
 
 def no_share_in(text: str) -> None:
@@ -203,9 +221,9 @@ def test_unreachable_backup():
     reader.shares()
     reader.sees("Der Backup-Speicher antwortet nicht.")
     reader.sees("Was jetzt?")
-    assert reader.ends() == 1
+    gives_up(reader)
     # The key is kept, so the second run asks for no share.
-    reader = start("current")
+    reader = begin("current")
     reader.sees("angefangener Versuch")
     reader.types("j")
     reader.address()
@@ -215,7 +233,7 @@ def test_wrong_backup_password():
     reader = begin("denied")
     reader.shares()
     reader.sees("lässt uns nicht an die Sicherung")
-    assert reader.ends() == 1
+    gives_up(reader)
 
 
 def test_repository_missing():
@@ -243,7 +261,7 @@ def test_interrupted():
     reader.sees("Beim nächsten Start geht es hier weiter.")
     assert reader.ends() == 130
     assert subprocess.run(["pgrep", "-x", "vaultwarden"], check=False).returncode == 1
-    reader = start()
+    reader = begin()
     reader.sees("angefangener Versuch")
     reader.types("n")
     reader.sees("Karte 1 von 3")
@@ -254,12 +272,14 @@ def test_foreign_directory():
     os.symlink(os.environ["HOME"], work())
     reader = begin()
     reader.sees("gehört dir nicht")
-    assert reader.ends() == 1
+    gives_up(reader)
 
 
 def test_terminal_without_utf8():
     reader = start(LC_ALL="C")
-    reader.sees("und Master-Passwort des")
+    reader.sees("--plain ist angegeben")
+    enter(reader, "Moechtest du anfangen?")
+    reader.sees("Nummer der Karte")
     reader.output().encode("ascii")
 
 

@@ -15,10 +15,27 @@ a text, ask a question, or run a program of yours. It only reads the backups.
 
 ![The program with test data](docs/demo.gif)
 
-`nix run .#demo` in this repository runs it on test backups and prints the test
-shares. On a terminal of at least 80 by 24 it draws a fixed page. `--plain`
-prints lines instead, and so does every terminal without UTF-8, with `NO_COLOR`
-or too small.
+`nix run .#demo` in this repository runs it on test backups. Where the program
+asks for the shares, the demo offers test cards: Space selects one, Enter fills
+the box with them. The demo is a program of its own. The one you build contains
+neither its code nor its cards, and a build with a share in its configuration
+fails.
+
+## On the screen
+
+The program looks and works like a text adventure. It opens with a start screen,
+then lists the scenarios. A scenario leads through rooms. A room shows text, a
+checklist or a choice, or it runs a step of the recovery.
+
+- Arrow keys choose, Enter confirms, Space ticks off, Page Up and Page Down
+  scroll. Escape goes back, `?` helps, `Q` quits after a question.
+- `M` stops all motion and starts it again. `sprites.motion = false` never moves
+  anything, `sprites.enable = false` shows no sprites.
+- The page follows the size of the window and needs 80 by 24. In a smaller
+  window the program says so and waits; `P` switches to plain lines.
+- `--plain` prints lines from the start, with the same scenarios. A terminal
+  without UTF-8, with `TERM=dumb` or with `NO_COLOR` gets them too, and the first
+  line says why.
 
 You type a share into a box with the same lines and groups as the printed card,
 and compare line by line. Every line ends in two check characters. As soon as a
@@ -91,11 +108,42 @@ message.
 }
 ```
 
+That is enough for one scenario, the recovery. More of them are data too:
+
+```nix
+{
+  scenarios = [
+    { id = "recovery"; title = "Everything is gone"; start = "ready"; }
+    { id = "power"; title = "No power"; start = "P-01"; }
+  ];
+  rooms."P-01" = {
+    title = "Look around";
+    text = "Do the neighbours have light?";
+    exits = [
+      { label = "Yes"; to = "P-02"; }
+      { label = "No"; to = "P-03"; }
+    ];
+  };
+  rooms."P-02" = {
+    title = "Fuses";
+    checklist = true;
+    steps = [ { text = "Unplug the last device."; } { text = "Push the switch up."; } ];
+    exits = [ { label = "Still dark"; to = "P-03"; } ];
+    end = true;
+  };
+  rooms."P-03" = { title = "Wait"; end = true; };
+}
+```
+
+The recovery starts in the room `ready`. The build fails when an exit leads
+nowhere, when no scenario reaches a room or a step of the guide, or when a room
+has no way to one with `end = true`.
+
 - The flake-parts module `flakeModules.default` takes this as
   `perSystem.recovery` and adds the packages `recovery` and `split`.
 - `lib.mkRecovery pkgs ./recovery.nix` gives a set with the same two packages.
 - `examples/` holds two complete configurations that the tests run: a vault with
-  a repository in German, and a single folder in English.
+  a repository and a second scenario in German, and a single folder in English.
 - Programs that no step needs are not downloaded.
 
 ## The cards
@@ -181,13 +229,13 @@ Afterwards, try the real cards once.
 
 `just` lists the recipes. `just check` runs everything, `just record` records the
 demo again, `just options` writes the option reference. In
-`packages/recovery/recovery/`, `core.py` does the work and `flow.py` leads the
-conversation with any display that has the methods of `plain.py`. All words lie
-in `module/texts/`.
+`packages/recovery/recovery/`, `core.py` does the work and `flow.py` leads through
+the rooms with any display that has the methods of `plain.py`. All words lie in
+`module/texts/`.
 
 Planned: a second library for printed instructions, with a card format, page
-templates and a sprite generator. Every step of the guide has an `id`, so that a
-card can refer to the step it explains.
+templates and a sprite generator. Every room and every step of the guide has an
+`id`, so that a card can refer to it.
 
 ## License
 

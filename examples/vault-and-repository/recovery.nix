@@ -66,6 +66,98 @@ in {
     }
   ];
 
+  # The recovery, and a small scenario that shows choices and a checklist.
+  scenarios = [
+    {
+      id = "recovery";
+      title = "Alles weg";
+      text = "Kein Gerät und kein Zugang ist mehr da. Drei Share-Karten holen Tresor und Repository zurück.";
+      greeting = "Ups. Na gut, wir sind aus Ruß, wir kennen das. Kiste auf, weiter geht's!";
+      sprite = {
+        pose = "carry";
+        expression = "joy";
+      };
+      start = "ready";
+    }
+    {
+      id = "power";
+      title = "Strom weg";
+      text = "Es ist dunkel, und nichts läuft mehr. Ein Beispiel mit wenigen Räumen.";
+      greeting = "Dunkel? Wir sehen da keinen Unterschied.";
+      sprite = {
+        pose = "search";
+        expression = "wide";
+      };
+      start = "P-01";
+    }
+  ];
+  rooms = {
+    "P-01" = {
+      title = "Umsehen";
+      text = "Schau aus dem Fenster. Haben die Nachbarn Licht?";
+      needs = ["eine Taschenlampe"];
+      greeting = "Kuckuck! Wir halten solange die Lampe. Falsch herum, aber wir halten sie.";
+      sprite.pose = "search";
+      exits = [
+        {
+          label = "Nur bei mir ist es dunkel";
+          to = "P-02";
+        }
+        {
+          label = "Die ganze Straße ist dunkel";
+          to = "P-03";
+        }
+      ];
+    };
+    "P-02" = {
+      title = "Sicherungen";
+      checklist = true;
+      steps = [
+        {text = "Zieh den Stecker des Geräts, das zuletzt anging.";}
+        {text = "Öffne den Sicherungskasten und such den Schalter, der unten steht.";}
+        {
+          text = "Drück ihn einmal nach oben.";
+          warning = "Fällt er sofort wieder, lass ihn unten und ruf eine Elektrikerin oder einen Elektriker.";
+        }
+      ];
+      exits = [
+        {
+          label = "Das Licht ist wieder da";
+          to = "P-04";
+        }
+        {
+          label = "Es bleibt dunkel";
+          to = "P-03";
+        }
+      ];
+    };
+    "P-03" = {
+      title = "Warten";
+      text = "Sieh auf der Störungsseite deines Netzbetreibers nach, wie lange es dauert. Lass Kühlschrank und Gefriertruhe zu.";
+      greeting = "Wir können gut warten. Wir machen das beruflich.";
+      sprite = {
+        pose = "shrug";
+        expression = "wink";
+      };
+      exits = [
+        {
+          label = "Der Strom ist zurück";
+          to = "P-04";
+        }
+      ];
+    };
+    "P-04" = {
+      title = "Licht an";
+      text = "Steck die Geräte nacheinander wieder ein.";
+      greeting = "Geschafft! Wir sind sehr stolz auf dich. Und ein bisschen staubig.";
+      sprite = {
+        pose = "cheer";
+        expression = "joy";
+      };
+      end = true;
+    };
+  };
+
   texts = {
     intro = "Dieses Programm holt den Passwort-Tresor und das Repository aus der Sicherung. Die Sicherung selbst ändert es nicht.";
     needs = "Du brauchst {threshold} Share-Karten, E-Mail-Adresse und Master-Passwort des Tresors.";

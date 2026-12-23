@@ -1,59 +1,166 @@
-"""The conversation: asks the reader and calls the core. Any display with the
-methods of `Plain` can run it."""
+"""The way through the rooms: asks the reader and calls the core. Any display
+with the methods of `Plain` can run it."""
+
+from contextlib import suppress
 
 from .core import Problem, Recovery, WrongKey, WrongShares, age
+from .leaving import Leave
 from .shares import Card
 from .texts import Texts
 
 
-def step_titles(config: dict, texts: Texts) -> list[str]:
-    fixed = [texts("title_shares"), texts("title_access")]
-    return fixed + [step["title"] for step in config["guide"]]
+class Finished(Exception):
+    """The reader has answered the last question."""
 
 
 class Flow:
+    """Leads through the rooms. Its state survives a change of the display."""
+
     def __init__(self, config: dict, texts: Texts, core: Recovery, ui):
         self.config = config
         self.shares = config["shares"]
         self.guide = config["guide"]
+        self.steps = {step["id"]: step for step in self.guide}
+        self.scenarios = config["scenarios"]
+        self.rooms = {id: room | {"id": id} for id, room in config["rooms"].items()}
         self.texts = texts
         self.core = core
         self.ui = ui
         self.saved = False
         # What stays on the terminal after the end.
         self.farewell = ""
+        # Where the reader is, and the rooms to go back to.
+        self.begun, self.scenario, self.here = False, 0, None
+        self.behind = []
+        self.at = 0
+        self.ticks = {}
+        # What is done: the working directory, the access data, the shares.
+        self.prepared = self.opened = self.welcomed = False
+        self.cards, self.card = [], None
 
     def tell(self, key: str, **values) -> None:
         self.ui.say(self.texts(key, **values))
 
+    # --- the rooms
+
+    def way(self) -> list[str]:
+        """The rooms from the start along the first exits."""
+        way, id = [], self.scenarios[self.scenario]["start"]
+        while id not in way:
+            way.append(id)
+            exits = self.rooms[id]["exits"]
+            if self.rooms[id]["end"] or not exits:
+                break
+            id = exits[0]["to"]
+        return way
+
     def run(self) -> None:
-        ui, core, texts = self.ui, self.core, self.texts
-        ui.greet(texts("greeting"))
-        self.tell("intro")
-        self.tell("needs")
-        if self.config["testData"]:
-            self.tell("test_data")
-        if core.started:
+        with suppress(Finished):
+            self.wander()
+
+    def wander(self) -> None:
+        while True:
+            try:
+                if self.here:
+                    self.visit(self.rooms[self.here])
+                elif not self.begun:
+                    notes = [self.texts("test_data")] * self.config["testData"]
+                    self.begun = self.ui.start(notes)
+                    if not self.begun:
+                        raise Leave(quits=True)
+                else:
+                    self.scenario = self.ui.pick(self.scenarios, self.scenario)
+                    self.behind, self.at = [], 0
+                    self.here = self.scenarios[self.scenario]["start"]
+            except Leave as leave:
+                if leave.quits:
+                    if self.leaves():
+                        return
+                elif self.here:
+                    self.here = self.behind.pop() if self.behind else None
+                else:
+                    self.begun = False
+
+    def leaves(self) -> bool:
+        """Asks before the end. False when the reader stays."""
+        try:
+            if self.core.started:
+                self.ui.clear()
+                return not self.finish()
+        except Leave:
+            return False
+        if self.ui.leave():
+            if self.prepared:
+                self.core.delete_directory()
+            self.farewell = self.texts("left")
+            return True
+        return False
+
+    def visit(self, room: dict) -> None:
+        way = self.way()
+        # Beside the way, the progress stays where it was.
+        if room["id"] in way:
+            self.at = way.index(room["id"])
+        titles = [self.rooms[id]["title"] for id in way]
+        self.ui.place(titles, self.at, room["help"])
+        if room["run"]:
+            self.work(room)
+            return
+        exits = [
+            (exit["label"], exit["to"] if self.rooms[exit["to"]]["number"] else "")
+            for exit in room["exits"]
+        ]
+        if room["number"]:
+            exits.append((self.texts("failed_overview"), ""))
+        ticks = self.ticks.setdefault(room["id"], set())
+        choice = self.ui.room(room, exits, ticks)
+        if choice >= len(room["exits"]):
+            self.here = None
+            return
+        self.behind.append(room["id"])
+        self.here = room["exits"][choice]["to"]
+
+    def work(self, room: dict) -> None:
+        """Runs what the room is for, and goes on by itself."""
+        ui, texts, what = self.ui, self.texts, room["run"]
+        try:
+            self.prepare()
+            if what == "shares":
+                if not self.core.key.exists():
+                    self.read_shares()
+            elif not self.opened:
+                self.open_access()
+            if what == "menu":
+                self.stay_in_menu()
+            if what in self.steps:
+                self.do(self.steps[what])
+        except Problem as problem:
+            ui.problem(str(problem), problem.advice, problem.detail)
+            options = ("failed_again", "failed_overview", "failed_leave")
+            choice = ui.choose([texts(option) for option in options])
+            ui.clear()
+            if choice == 3:
+                raise
+            if choice == 2:
+                self.here = None
+            return
+        self.here = room["exits"][0]["to"] if room["exits"] else None
+
+    def prepare(self) -> None:
+        if self.prepared:
+            return
+        if self.core.started:
             self.tell("resume")
-            if not ui.confirm(texts("resume_question")):
-                core.delete_directory()
-        else:
-            ui.pause(texts("ready"))
-        core.open_directory()
-        self.open_access()
-        for number, step in enumerate(self.guide, 3):
-            ui.step(number)
-            self.do(step)
-        ui.clear()
-        for step in self.guide:
-            if step["kind"] == "vaultwarden" and core.server:
-                self.show_address()
-            elif step["kind"] == "restore" and step["menu"]:
-                self.show_folder(step)
-        while self.menu():
-            pass
+            if not self.ui.confirm(self.texts("resume_question")):
+                self.core.delete_directory()
+            self.ui.clear()
+        self.core.open_directory()
+        self.prepared = True
 
     # --- shares
+
+    def new_card(self) -> Card:
+        return Card(self.shares, self.texts)
 
     def enter_card(self, position: int, card: Card, others: list[Card]) -> None:
         """The reader types the card, or corrects what it already holds."""
@@ -62,12 +169,13 @@ class Flow:
         self.tell("share_complete", number=int(card.number))
 
     def read_shares(self) -> None:
-        ui, texts = self.ui, self.texts
-        cards = []
+        """What is typed stays when the reader leaves in between."""
+        ui, texts, cards = self.ui, self.texts, self.cards
         while len(cards) < self.shares["threshold"]:
-            card = Card(self.shares, texts)
-            self.enter_card(len(cards) + 1, card, cards)
-            cards.append(card)
+            self.card = self.card or self.new_card()
+            self.enter_card(len(cards) + 1, self.card, cards)
+            cards.append(self.card)
+            self.card = None
         while True:
             try:
                 self.core.combine([str(card) for card in cards])
@@ -81,26 +189,26 @@ class Flow:
             again = [numbers.index(answer)] if answer in numbers else range(len(cards))
             for at in again:
                 self.enter_card(at + 1, cards[at], cards[:at] + cards[at + 1 :])
+        self.cards = []
         ui.clear()
         self.tell("key_ready")
 
     def open_access(self) -> None:
-        ui, texts = self.ui, self.texts
+        texts = self.texts
         while True:
             if not self.core.key.exists():
-                ui.step(1)
                 self.read_shares()
-            ui.step(2)
             try:
                 self.core.open_access()
             except WrongKey:
                 self.tell("key_wrong")
                 self.tell("key_wrong_help")
-                if not ui.confirm(texts("key_wrong_question")):
+                if not self.ui.confirm(texts("key_wrong_question")):
                     raise self.core.problem(
                         "key_wrong_end", "key_wrong_advice"
                     ) from None
             else:
+                self.opened = True
                 self.tell("access_open")
                 return
 
@@ -164,7 +272,9 @@ class Flow:
             ui.pause(texts("note_down"))
 
     def do_vaultwarden(self, step: dict) -> None:
-        source = next(other for other in self.guide if other["id"] == step["data"])
+        source = self.steps[step["data"]]
+        if not (self.core.data / source["folder"]).exists():
+            self.do_restore(source)
         with self.busy(step, "vault_busy"):
             self.core.start_vault(step, self.core.data / source["folder"])
 
@@ -235,7 +345,12 @@ class Flow:
     def finish(self) -> bool:
         """Whether the reader stays in the menu after all."""
         ui, core, texts = self.ui, self.core, self.texts
-        if not self.saved:
+        copies = any(
+            (core.data / step["folder"]).exists()
+            for step in self.guide
+            if "folder" in step
+        )
+        if copies and not self.saved:
             number = [action for _, action in self.entries()].index(self.save) + 1
             self.tell("finish_unsaved", number=number)
             if not ui.confirm(texts("finish_anyway")):
@@ -274,6 +389,21 @@ class Flow:
             entries.append((self.texts(key), action))
         return entries
 
+    def stay_in_menu(self) -> None:
+        """Until the reader ends the program. Then nothing is left to ask."""
+        ui = self.ui
+        if not self.welcomed:
+            self.welcomed = True
+            ui.clear()
+            for step in self.guide:
+                if step["kind"] == "vaultwarden" and self.core.server:
+                    self.show_address()
+                elif step["kind"] == "restore" and step["menu"]:
+                    self.show_folder(step)
+        while self.menu():
+            pass
+        raise Finished
+
     def open(self, step: dict) -> None:
         if not self.core.server:
             self.do_vaultwarden(step)
@@ -287,5 +417,10 @@ class Flow:
             stays = entries[choice - 1][1]()
         except Problem as problem:
             self.ui.problem(str(problem), problem.advice, problem.detail)
+            return True
+        except Leave as leave:
+            # Out of a question in the menu, back into the menu.
+            if leave.quits:
+                raise
             return True
         return stays is not False

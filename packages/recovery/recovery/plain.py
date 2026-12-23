@@ -6,6 +6,7 @@ import textwrap
 from contextlib import contextmanager
 
 from .keyboard import Keyboard
+from .leaving import Leave
 from .shares import HEX, Card
 from .texts import Texts
 
@@ -23,15 +24,14 @@ class Plain:
         self,
         keyboard: Keyboard,
         texts: Texts,
-        steps: list[str],
         ascii_only: bool = False,
     ):
-        self.steps = steps
         self.texts = texts
         self.keyboard = keyboard
         self.ascii_only = ascii_only
         # Whether the reader knows that typed shares stay visible.
         self.warned = False
+        self.help_text = ""
 
     def _paragraph(self, text: str) -> None:
         width = min(shutil.get_terminal_size().columns, 80) - 1
@@ -43,8 +43,80 @@ class Plain:
     def close(self) -> None:
         pass
 
-    def step(self, number: int) -> None:
-        self._write(f"\n== {number}. {self.steps[number - 1]}")
+    # --- the rooms
+
+    def start(self, notes: list[str]) -> bool:
+        texts = self.texts
+        for text in (texts("start_text"), *notes, texts("start_read")):
+            self.say(text)
+        self.warn(texts("start_warning"))
+        return self.confirm(texts("start_question"))
+
+    def leave(self) -> bool:
+        """The question at the start was enough."""
+        return True
+
+    def pick(self, scenarios: list[dict], chosen: int) -> int:
+        self.help_text = ""
+        self._write("")
+        self.announce(self.texts("list_title"))
+        for number, scenario in enumerate(scenarios, 1):
+            self._write(f"{number}  {scenario['title']}")
+            if scenario["text"]:
+                self.say(scenario["text"])
+        return self._number(len(scenarios), "plain_room") - 1
+
+    def place(self, way: list[str], at: int, help_text: str) -> None:
+        self.help_text = help_text or ""
+        self._write(f"\n== {at + 1}/{len(way)} {way[at]}")
+
+    def room(self, room: dict, exits: list[tuple], ticks: set) -> int:
+        texts = self.texts
+        if room["number"]:
+            self._write(f"{room['id']}  {room['title']}")
+        if room["text"]:
+            self.say(room["text"])
+        if room["warning"]:
+            self.warn(room["warning"])
+        if room["needs"]:
+            self._write(texts("room_needs"))
+        for need in room["needs"]:
+            self.say(f"- {need}")
+        for number, step in enumerate(room["steps"], 1):
+            mark = "[x] " if number - 1 in ticks else ""
+            self.say(f"{number}. {mark}{step['text']}")
+            if step["command"]:
+                self._write(f"   > {step['command']}")
+            if step["warning"]:
+                self.warn(step["warning"])
+            open_yet = room["checklist"] and number - 1 not in ticks
+            if open_yet and self.confirm(texts("plain_ticked")):
+                ticks.add(number - 1)
+        if room["checklist"] and len(ticks) < len(room["steps"]):
+            self._write(texts("room_open", count=len(room["steps"]) - len(ticks)))
+        if room["end"] and len(exits) == 1:
+            self._write(texts("room_ended"))
+        self._write(f"\n{texts('room_exits')}")
+        for number, (label, to) in enumerate(exits, 1):
+            self._write(f"{number}  {label}{f' > {to}' if to else ''}")
+        return self._number(len(exits), "plain_room") - 1
+
+    def _number(self, count: int, prompt: str) -> int:
+        """A number, or one of the letters that lead away."""
+        texts = self.texts
+        letters = {"back": texts("plain_back"), "leave": "q", "help": "?"}
+        while True:
+            answer = self.ask(texts(prompt, **letters)).lower()
+            if answer.isdecimal() and 1 <= int(answer) <= count:
+                return int(answer)
+            if answer == letters["help"]:
+                for text in (self.help_text, texts("help_general")):
+                    if text:
+                        self.say(text)
+            elif answer in (letters["back"], letters["leave"]):
+                raise Leave(quits=answer == letters["leave"])
+            else:
+                self._write(texts("number_range", count=count))
 
     def greet(self, text: str) -> None:
         """Only the styled display has room for small talk."""
@@ -217,11 +289,7 @@ class Plain:
         self._write("")
         for number, option in enumerate(options, 1):
             self._write(f"{number}  {option}")
-        while True:
-            answer = self.ask(self.texts("number_prompt"))
-            if answer.isdecimal() and 1 <= int(answer) <= len(options):
-                return int(answer)
-            self._write(self.texts("number_range", count=len(options)))
+        return self._number(len(options), "plain_room")
 
     def clear(self) -> None:
         pass

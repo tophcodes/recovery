@@ -6,11 +6,12 @@ import sys
 from pathlib import Path
 
 from .core import Problem, Recovery, default_directory
-from .flow import Flow, step_titles
+from .flow import Flow
 from .keyboard import Keyboard
+from .leaving import WantsPlain
 from .plain import Plain
 from .soot import Sprites
-from .styled import COLUMNS, LINES, Styled
+from .styled import Styled
 from .texts import Texts
 
 
@@ -19,18 +20,22 @@ def speaks_utf8() -> bool:
     return "utf" in next((name for name in names if name), "").lower()
 
 
-def fits_styled() -> bool:
-    size = os.get_terminal_size()
-    return (
-        speaks_utf8()
-        and "NO_COLOR" not in os.environ
-        and os.environ.get("TERM", "dumb") not in ("dumb", "unknown", "")
-        and size.columns >= COLUMNS
-        and size.lines >= LINES
-    )
+def plain_reason(texts: Texts, asked: bool) -> str | None:
+    """Why there are only lines of text, or None. A small window is no reason."""
+    terminal = os.environ.get("TERM", "")
+    if asked:
+        return texts("plain_asked")
+    if not speaks_utf8():
+        return texts("plain_utf8")
+    if terminal in ("dumb", "unknown", ""):
+        return texts("plain_dumb", term=terminal or "-")
+    if "NO_COLOR" in os.environ:
+        return texts("plain_colour")
+    return None
 
 
-def main() -> int:
+def main(styled=Styled, lines=Plain, story=Flow) -> int:
+    """Runs the program with the classes for display and flow."""
     # The configuration comes first, because it holds the words of the help.
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--config", type=Path, required=True, help=argparse.SUPPRESS)
@@ -61,23 +66,30 @@ def main() -> int:
     signal.signal(signal.SIGHUP, leave)
     signal.signal(signal.SIGTERM, leave)
 
-    steps = step_titles(config, texts)
     with Keyboard() as keyboard:
-        plain = Plain(keyboard, texts, steps, ascii_only=not speaks_utf8())
+        plain = lines(keyboard, texts, ascii_only=not speaks_utf8())
+        reason = plain_reason(texts, options.plain)
         ui = plain
-        if not options.plain and fits_styled():
+        if reason:
+            plain.say(texts("plain_because", reason=reason))
+        else:
             wanted = config["sprites"]
             sprites = Sprites(wanted["frames"]) if wanted["enable"] else None
-            ui = Styled(keyboard, texts, steps, config["title"], sprites)
-        flow = Flow(config, texts, core, ui)
+            ui = styled(keyboard, texts, config["title"], sprites, wanted["motion"])
+        flow = story(config, texts, core, ui)
         code, problem = 0, None
         try:
-            flow.run()
+            try:
+                flow.run()
+            except WantsPlain:
+                ui.close()
+                ui = flow.ui = plain
+                flow.run()
         except Problem as raised:
             code, problem = 1, raised
         except KeyboardInterrupt:
             code = 130
-            flow.farewell = texts("interrupted")
+            flow.farewell = texts("interrupted" if core.started else "left")
         finally:
             core.stop_vault()
             ui.close()
@@ -89,4 +101,5 @@ def main() -> int:
     return code
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

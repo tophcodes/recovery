@@ -6,6 +6,7 @@ pasted between two questions.
 """
 
 import codecs
+import contextlib
 import os
 import re
 import select
@@ -15,7 +16,7 @@ import termios
 NAMES = (
     {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}
     | {"1~": "home", "7~": "home", "4~": "end", "8~": "end", "3~": "delete"}
-    | {"200~": "paste"}
+    | {"5~": "page up", "6~": "page down", "200~": "paste"}
 )
 CONTROLS = {"\x7f": "backspace", "\x08": "backspace", "\r": "enter", "\n": "enter"}
 SEQUENCE = re.compile(r"\x1b(?:\[([0-9;?]*[ -/]*[@-~])|O(.))")
@@ -37,10 +38,22 @@ class Keyboard:
         termios.tcsetattr(self.fd, termios.TCSANOW, mode)
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.waiting = ""
+        # A byte in here ends the waiting for a key.
+        self.wakes, self.waker = os.pipe()
+        os.set_blocking(self.waker, False)
         return self
 
     def __exit__(self, *_):
-        termios.tcsetattr(self.fd, termios.TCSAFLUSH, self.before)
+        # The terminal may be gone by now.
+        with contextlib.suppress(termios.error):
+            termios.tcsetattr(self.fd, termios.TCSAFLUSH, self.before)
+        os.close(self.wakes)
+        os.close(self.waker)
+
+    def wake(self) -> None:
+        """Lets `key` return None now. Works from a signal or a thread."""
+        with contextlib.suppress(BlockingIOError):
+            os.write(self.waker, b"!")
 
     def forget(self) -> None:
         """Drops typed keys that nobody has read yet."""
@@ -48,9 +61,15 @@ class Keyboard:
         self.waiting = ""
 
     def _read(self, timeout: float | None) -> bool:
-        if not select.select([self.fd], [], [], timeout)[0]:
+        ready = select.select([self.fd, self.wakes], [], [], timeout)[0]
+        if self.wakes in ready:
+            os.read(self.wakes, 4096)
+        if self.fd not in ready:
             return False
-        data = os.read(self.fd, 4096)
+        try:
+            data = os.read(self.fd, 4096)
+        except OSError:
+            raise KeyboardInterrupt from None
         if not data or data == b"\x04":
             raise KeyboardInterrupt
         self.waiting += self.decoder.decode(data)
@@ -70,6 +89,7 @@ class Keyboard:
                 # The rest of a sequence follows at once, or it was Escape.
                 if not self._read(0.05):
                     self.waiting = self.waiting[1:]
+                    return "escape"
                 continue
             self.waiting = self.waiting[found.end() :]
             name = NAMES.get(found[1] or found[2])
@@ -92,7 +112,8 @@ class Keyboard:
         while True:
             key = self.key(1 if tick else None)
             if key is None:
-                tick()
+                if tick:
+                    tick()
                 continue
             if key == "enter":
                 return text

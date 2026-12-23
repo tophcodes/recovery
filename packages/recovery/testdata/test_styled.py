@@ -13,7 +13,7 @@ from driver import SHARES, check_of, printed_lines, raw_lines
 from screen import Screen
 from test_recovery import in_files, no_share_in, work
 
-SPRITE = re.compile("[\u2801-\u28ff]")
+SPRITE = re.compile("[\u2801-\u28ff\u2596-\u259d\u259f]")
 UP, DOWN, RIGHT, LEFT = ("\x1b[" + key for key in "ABCD")
 HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
 
@@ -25,7 +25,7 @@ def start(which: str = "current", *arguments: str, **options) -> Screen:
 
 def first_card(which: str = "current", *arguments: str) -> Screen:
     screen = start(which, *arguments)
-    screen.sees("Leg die Karten bereit.")
+    screen.begins()
     screen.types("\r")
     screen.sees("Karte 1 von 3")
     return screen
@@ -33,12 +33,14 @@ def first_card(which: str = "current", *arguments: str) -> Screen:
 
 def framed(screen: Screen) -> None:
     lines = screen.page.display
-    assert lines[0].startswith("  RECOVERY SYSTEM ")
-    assert lines[0].rstrip().endswith("UTC+00:00")
-    assert lines[1] == lines[22] == "━" * 80
-    assert "Strg+C" in lines[23]
-    # Every page of the program fits, down to the empty line above the frame.
-    assert not lines[21].strip()
+    assert lines[0].startswith(" RECOVERY SYSTEM ")
+    assert re.search(r"\d\d:\d\d $", lines[0])
+    assert lines[1].endswith(" UTC+00:00 ")
+    assert lines[2].startswith("┏━")
+    assert lines[22].startswith("┗━")
+    assert " Esc  zurück" in lines[23]
+    # Every page of the program fits, down to an empty line above the border.
+    assert not lines[21][1:57].strip()
 
 
 def typed(share: str) -> str:
@@ -65,10 +67,9 @@ def nothing_left(screen: Screen) -> None:
 
 def test_styled_pages():
     screen = start()
-    screen.sees("Leg die Karten bereit.")
+    screen.begins()
     screen.sees("Wir holen das!")
     assert SPRITE.search("".join(screen.page.display))
-    framed(screen)
     screen.types("\r")
     for position, share in enumerate(SHARES[:3], 1):
         screen.sees(f"Karte {position} von 3")
@@ -240,7 +241,7 @@ def test_box_scrolls():
     """154 digits in 39 short lines, and eleven cards of a post-quantum key."""
     screen = start("narrow")
     screen.card, screen.full = "Card {} of 11", "Complete"
-    screen.sees("Get the cards ready.")
+    screen.begins("Everything is gone")
     screen.types("\r")
     screen.sees("Card 1 of 11")
     digits = "0123456789abcdef" * 9 + "0123456789"
@@ -248,7 +249,7 @@ def test_box_scrolls():
     checked = (line + check_of(1, at, line) for at, line in enumerate(lines, 1))
     screen.types("01" + "".join(checked))
     screen.sees("Complete")
-    assert not screen.page.display[21].strip()
+    assert not screen.page.display[21][1:57].strip()
     assert screen.box[-1].startswith(" ▶39 89")
     assert "4/4" in screen.box[-1]
     assert len({len(line) for line in screen.box}) == 1
@@ -267,7 +268,7 @@ def test_box_with_a_long_key():
     """The same lines as printed, with the last one half as long."""
     screen = start("post_quantum")
     screen.card, screen.full = "Card {} of 11", "Complete"
-    screen.sees("Get the cards ready.")
+    screen.begins("Everything is gone")
     screen.types("\r")
     for position in range(1, 11):
         share = f"spare-{position:02}-{'0123456789ab' * 12}{position:010}"
@@ -279,7 +280,7 @@ def test_box_with_a_long_key():
     screen.sees("Complete")
     assert len(screen.box) == 8
     assert "12/12" in screen.box[-1]
-    assert not screen.page.display[21].strip()
+    assert not screen.page.display[21][1:57].strip()
 
 
 @pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
@@ -294,7 +295,7 @@ def test_nothing_left_after_a_signal(how):
         screen.child.kill(how)
     screen.watch(3)
     screen.child.expect(r".*$")
-    assert "Beim nächsten Start geht es hier weiter." in " ".join(screen.raw.split())
+    assert "Bis dann. Es wurde nichts verändert." in " ".join(screen.raw.split())
     nothing_left(screen)
 
 
@@ -337,8 +338,14 @@ def test_scrollback_of_a_real_terminal():
     tmux("new-session", "-d", "-x", "80", "-y", "24", "sh")
     program = f"{os.environ['current']} --directory {work()}"
     tmux("send-keys", f"seq 100; {program}; echo gone", "Enter")
-    sees("Leg die Karten bereit.")
-    tmux("send-keys", "Enter")
+    for page, key in (
+        ("Möchtest du anfangen?", "m"),
+        ("Möchtest du anfangen?", "Enter"),
+        ("Kein Gerät", "Enter"),
+        ("Leg die Karten bereit.", "Enter"),
+    ):
+        sees(page)
+        tmux("send-keys", key)
     sees("Karte 1 von 3")
     tmux("load-buffer", "-", text="\n".join(printed_lines(SHARES[0])))
     tmux("paste-buffer", "-p")
@@ -355,10 +362,16 @@ def test_scrollback_of_a_real_terminal():
 
 
 @pytest.mark.parametrize(
-    "options", [{"NO_COLOR": "1"}, {"TERM": "dumb"}, {"LC_ALL": "C"}]
+    ("options", "reason"),
+    [
+        ({"NO_COLOR": "1"}, "NO_COLOR ist gesetzt"),
+        ({"TERM": "dumb"}, "dieses Terminal kann nur Zeilen (TERM=dumb)"),
+        ({"LC_ALL": "C"}, "dieses Terminal spricht kein UTF-8"),
+    ],
 )
-def test_styled_steps_aside(options):
+def test_styled_steps_aside(options, reason):
+    """And says why, in its first line."""
     screen = start(**options)
-    screen.watch(1.5)
-    assert "Weiter mit Enter" in screen.raw
+    screen.sees("[j/n]")
+    assert screen.raw.startswith(f"Schlichte Anzeige: {reason}.")
     assert "\x1b" not in screen.raw

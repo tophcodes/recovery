@@ -1,4 +1,4 @@
-"""The program on a terminal of 80 by 24, seen through a terminal emulator."""
+"""The program on a terminal, seen through a terminal emulator."""
 
 import os
 import re
@@ -8,10 +8,16 @@ import pexpect
 import pyte
 from driver import printed_lines
 
+FRAME = str.maketrans(dict.fromkeys("┏━┓┃┗┛╭─╮│╰╯", " "))
+# The left tile of 80 columns, without its border.
+MAIN = slice(1, 57)
+
 
 class Screen:
-    def __init__(self, program: str, *arguments: str, copy=None, **options):
-        self.page = pyte.Screen(80, 24)
+    def __init__(
+        self, program: str, *arguments: str, copy=None, size=(80, 24), **options
+    ):
+        self.page = pyte.Screen(*size)
         self.stream = pyte.Stream(self.page)
         self.raw = ""
         self.card = "Karte {} von 3"
@@ -22,7 +28,7 @@ class Screen:
             program,
             list(arguments),
             encoding="utf-8",
-            dimensions=(24, 80),
+            dimensions=size[::-1],
             env=os.environ
             | {"LC_ALL": "C.UTF-8", "TERM": "xterm-256color", "TZ": "UTC"}
             | options,
@@ -44,10 +50,20 @@ class Screen:
                 self.copy.write(text)
                 self.copy.flush()
 
+    def resize(self, columns: int, lines: int) -> None:
+        self.page.resize(lines, columns)
+        self.child.setwinsize(lines, columns)
+
+    def words(self, part: slice = MAIN) -> str:
+        """These columns without the borders of the tiles, in one line."""
+        lines = (line[part].translate(FRAME) for line in self.page.display)
+        return " ".join(" ".join(lines).split())
+
     @property
     def text(self) -> str:
-        """The page without the frame, in one line."""
-        return " ".join(" ".join(line[25:] for line in self.page.display).split())
+        """The left tile, the right one of a room or the list, the whole page."""
+        parts = MAIN, slice(58, None), slice(38, None), slice(None)
+        return " | ".join(map(self.words, parts))
 
     def sees(self, text: str, seconds: float = 30) -> None:
         end = time.monotonic() + seconds
@@ -60,6 +76,28 @@ class Screen:
             self.child.send(key)
             if pause:
                 self.watch(pause)
+
+    def shows_soon(self, scenario: str) -> bool:
+        """Whether the preview beside the list is about this one."""
+        end = time.monotonic() + 1.5
+        while scenario not in self.words(slice(40, None)):
+            if time.monotonic() > end:
+                return False
+            self.watch(0.05)
+        return True
+
+    def begins(self, scenario: str = "Alles weg", motion: bool = False) -> None:
+        """From the start screen into the first room of a scenario."""
+        self.watch(0.1)
+        while "UTC" not in self.text:
+            self.watch(0.05)
+        if not motion:
+            self.types("m")
+        self.types("\r")
+        while not self.shows_soon(scenario):
+            self.types("\x1b[B")
+        self.types("\r")
+        self.sees("Wohin?" if "Hilfe" in self.text else "Where to?")
 
     def pastes(self, text: str) -> None:
         """As a terminal does it that was asked to mark pasted text."""
@@ -76,13 +114,15 @@ class Screen:
     @property
     def box(self) -> list[str]:
         """The lines inside the box."""
-        found = (re.search("│(.*)│", line[25:]) for line in self.page.display)
+        found = (re.search("│(.*)│", line[MAIN]) for line in self.page.display)
         return [match[1] for match in found if match]
 
     @property
     def edge(self) -> int:
         """How wide the box is at its top."""
-        return next(line.count("─") for line in self.page.display if "╭" in line)
+        return next(
+            p.count("─") for line in self.page.display if "╭" in (p := line[MAIN])
+        )
 
     @property
     def reversed(self) -> str:
@@ -91,8 +131,8 @@ class Screen:
         return "".join(
             lines[y][x].data
             for y, line in enumerate(self.page.display)
-            if "│" in line[25:]
-            for x in range(25, 80)
+            if "│" in line[MAIN]
+            for x in range(80)[MAIN]
             if lines[y][x].reverse
         )
 
@@ -102,4 +142,4 @@ class Screen:
         cursor = self.page.cursor
         assert not cursor.hidden
         line = self.page.display[cursor.y]
-        return line[25:], line[cursor.x]
+        return line[MAIN], line[cursor.x]

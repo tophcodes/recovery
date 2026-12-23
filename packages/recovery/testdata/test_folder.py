@@ -16,11 +16,20 @@ def start(which: str) -> Reader:
     return reader
 
 
+def enter(reader: Reader) -> None:
+    reader.sees("Do you want to begin? [y/n]")
+    reader.types("y")
+    reader.sees("quit:")
+    reader.types("1")
+    reader.sees("1 Get the cards ready.")
+    reader.sees("quit:")
+    reader.types("1")
+
+
 def test_folder_whole_way():
     reader = start("photos")
-    reader.sees("You need 2 share cards.")
-    reader.sees("Press Enter")
-    reader.types("")
+    enter(reader)
+    assert "You need 2 share cards." in reader.output()
     reader.sees("Number of the card, after spare:")
     # The label of these cards is another one.
     reader.types("breakglass-1-12")
@@ -55,14 +64,17 @@ def test_folder_whole_way():
 
 def test_every_kind_of_step():
     reader = start("steps")
-    reader.sees("Press Enter")
-    reader.types("")
+    enter(reader)
     reader.shares(FOLDER[:2])
     reader.sees("Are you alone?")
     reader.types("n")
     reader.sees("What now? Come back alone.")
+    reader.sees("3 Quit")
+    reader.sees("quit:")
+    reader.types("3")
     assert reader.ends() == 1
     reader = start("steps")
+    enter(reader)
     reader.sees("Continue there?")
     reader.types("y")
     reader.sees("Are you alone?")
@@ -84,10 +96,10 @@ def test_every_kind_of_step():
 
 def test_own_sprites_and_title():
     screen = Screen(os.environ["steps"], "--directory", str(work()))
+    screen.begins("Everything is gone")
     screen.sees("Replaced greeting.")
     screen.sees("(oo)")
-    assert screen.page.display[0].startswith("  PHOTO RECOVERY ")
-    assert "[7] Broken" in "\n".join(screen.page.display)
+    assert screen.page.display[0].startswith(" PHOTO RECOVERY ")
     screen.types("\r")
     screen.card, screen.full = "Card {} of 2", "Complete"
     for position, share in enumerate(FOLDER[:2], 1):
@@ -95,4 +107,9 @@ def test_own_sprites_and_title():
     screen.sees("Are you alone?")
     screen.types("y")
     screen.sees("Hello from a step.")
+    screen.types("\r")
+    screen.sees("is older than 1 days")
+    # No sprite beside a warning, but the way.
+    screen.sees("□ Broken")
+    assert "(oo)" not in screen.text
     no_share_in(" ".join(screen.page.display))

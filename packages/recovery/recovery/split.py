@@ -224,7 +224,7 @@ def main() -> int:
     signal.signal(signal.SIGHUP, leave)
     signal.signal(signal.SIGTERM, leave)
     with Keyboard() as keyboard:
-        ui = Plain(keyboard, texts, [])
+        ui = Plain(keyboard, texts)
         try:
             Ceremony(config, texts, ui, cards).run()
         except Failed as failure:
