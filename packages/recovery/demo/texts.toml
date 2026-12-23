@@ -1,0 +1,16 @@
+# What only the demo says.
+[de]
+cards = "Testkarten zum Auswählen"
+howto = "Leertaste legt eine Karte dazu, {wanted} werden gebraucht. Mit Enter füllen sie die Eingabe. Ohne Auswahl tippst du selbst."
+add = "dazulegen"
+picked = "Ausgewählt: {count}"
+plain = "Nummern der Karten, {wanted} Stück mit Leerzeichen. Ohne Nummer tippst du selbst:"
+login = "Anmelden mit {email} und {password}. Einen Code verlangt er auch: Punkt 2."
+
+[en]
+cards = "Test cards to choose from"
+howto = "Space adds a card, {wanted} are needed. Enter fills them into the box. Without a choice you type yourself."
+add = "add"
+picked = "Chosen: {count}"
+plain = "Numbers of the cards, {wanted} of them with spaces. Without a number you type yourself:"
+login = "Sign in with {email} and {password}. It asks for a code too: item 2."

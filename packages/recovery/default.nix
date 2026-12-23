@@ -60,6 +60,28 @@ in {
       split_folder = folder;
       split_post_quantum = withFolder manyShares;
     };
+    # The program with the test cards to choose from. Only this one knows them.
+    demoTexts = lib.importTOML ./demo/texts.toml;
+    demoOf = made: cards:
+      recovery.launcher pkgs made.config {
+        entry = "recovery_demo";
+        environment = {
+          PYTHONPATH = "${(recovery.python pkgs).PYTHONPATH}:${lib.fileset.toSource {
+            root = ./demo;
+            fileset = ./demo/recovery_demo.py;
+          }}";
+          RECOVERY_DEMO = pkgs.writeText "recovery-demo.json" (builtins.toJSON {
+            cards = lib.filter (line: line != "") (lib.splitString "\n" (builtins.readFile cards));
+            texts =
+              demoTexts.${made.config.language}
+              // {
+                login = lib.replaceStrings ["{email}" "{password}"] ["test@example.com" "nur-ein-test"] demoTexts.${made.config.language}.login;
+              };
+          });
+        };
+      };
+    demo = demoOf (withVault anyAge) ./testdata/shares.txt;
+
     programs = lib.mapAttrs (_: made: lib.getExe made.recovery) {
       current = withVault anyAge;
       outdated = withVault {};
@@ -92,6 +114,7 @@ in {
       map (line: lib.head (builtins.match "def (test_[a-z0-9_]+).*" line))
       (lib.filter (lib.hasPrefix "def test_") (lib.splitString "\n" (builtins.readFile file)));
     tests = lib.concatMap testsIn [
+      ./testdata/test_adventure.py
       ./testdata/test_folder.py
       ./testdata/test_recovery.py
       ./testdata/test_shares.py
@@ -102,6 +125,7 @@ in {
       pkgs.runCommand "recovery-${name}" (programs
         // splits
         // {
+          demo = lib.getExe demo;
           inherit backups;
           nativeBuildInputs = [
             (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte ps.pytest]))
@@ -181,20 +205,30 @@ in {
         grep -qE -- '-vaultwarden' ${pkgs.closureInfo {rootPaths = [vault.recovery];}}/store-paths
         touch $out
       '';
+      # Texts and rooms are free text, so the build itself refuses shares.
+      no-shares = let
+        share = lib.head (lib.splitString "\n" (builtins.readFile ./testdata/shares.txt));
+        digits = lib.last (lib.splitString "-" share);
+        # As the card shows it, a line for every 24 digits.
+        card = lib.concatStringsSep "\n" (["breakglass-1-"] ++ lib.genList (n: "${lib.concatMapStringsSep " " (at: lib.substring (24 * n + 4 * at) 4 digits) (lib.range 0 5)} = ef") 7);
+        refuses = text:
+          pkgs.testers.testBuildFailure (recovery.configFile pkgs "with-share"
+            (recovery.evaluate {
+              imports = [vaultExample];
+              rooms."P-01".text = lib.mkForce text;
+            }).config.adventure);
+      in
+        pkgs.runCommand "recovery-no-shares" {} ''
+          grep -q "contains a share" ${refuses share}/testBuildFailure.log
+          grep -q "contains a share" ${refuses "Look: ${card}"}/testBuildFailure.log
+          touch $out
+        '';
       wrong-configurations = pkgs.runCommand "recovery-wrong-configurations" {} (
         if wrong == []
         then "touch $out"
         else "printf '%s\\n' ${lib.escapeShellArgs wrong} >&2; exit 1"
       );
     };
-    # The test shares as `split` prints them.
-    testCards =
-      pkgs.runCommand "recovery-test-cards" {
-        nativeBuildInputs = [(pkgs.python3.withPackages (ps: [ps.pexpect]))];
-      } ''
-        cd ${./testdata}
-        python3 -c 'from driver import *; [print(*printed_lines(share), "", sep="\n") for share in SHARES[:3]]' >$out
-      '';
     demoTools = [
       (pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte]))
       pkgs.asciinema
@@ -205,7 +239,7 @@ in {
     playDemo = arguments: ''
       export HOME=/tmp/demo DEMO_DIRECTORY=/tmp/recovery SHELL=/bin/sh
       mkdir -p $HOME
-      demo="python3 ${./testdata}/demo.py ${programs.current} ${arguments}"
+      demo="python3 ${./testdata}/demo.py ${lib.getExe demo} ${arguments}"
     '';
     recording =
       pkgs.runCommand "recovery-demo-recording" {nativeBuildInputs = demoTools;} ''
@@ -244,15 +278,10 @@ in {
           name = "recovery-demo";
           meta.license = lib.licenses.mit;
           text = ''
-            echo "Übung mit Testdaten. Die drei Karten zum Abtippen oder Kopieren:"
-            cat ${testCards}
-            echo "In einem zweiten Terminal zeigt sie dir: cat ${testCards}"
-            echo "Der Übungstresor gehört test@example.com, Master-Passwort: nur-ein-test"
-            read -r -p "Weiter mit Enter. "
             # Nothing of the exercise lands in the real home directory.
             export HOME=''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo-home
             mkdir -p "$HOME"
-            exec ${programs.current} --directory "''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo" "$@"
+            exec ${lib.getExe demo} --directory "''${XDG_RUNTIME_DIR:-/tmp}/recovery-demo" "$@"
           '';
         };
       };

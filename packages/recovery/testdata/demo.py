@@ -9,60 +9,87 @@ import sys
 from driver import SHARES, printed_lines
 from screen import Screen
 
-UP, DOWN, RIGHT, DELETE = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[3~"
+UP, DOWN, RIGHT, HOME, DELETE = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[H", "\x1b[3~"
 
 
 def main() -> None:
     fast = "--fast" in sys.argv
-    pause = (lambda seconds: 0.02) if fast else (lambda seconds: seconds)
+    pause = (lambda seconds: 0.05) if fast else (lambda seconds: seconds)
     screen = Screen(
         sys.argv[1], "--directory", os.environ["DEMO_DIRECTORY"], copy=sys.stdout
     )
-    screen.sees("Leg die Karten bereit.")
+
+    def press(*keys: str, wait: float = 0.4) -> None:
+        for key in keys:
+            screen.child.send(key)
+            screen.watch(pause(wait))
+
+    screen.sees("Bevor es losgeht")
     screen.watch(pause(4))
-    screen.types("\r")
-    # The first card gets typed, with a 6 where the card has a b.
-    screen.sees("Karte 1 von 3")
-    screen.watch(pause(2))
-    lines = printed_lines(SHARES[1])
-    at = lines[2].index("b")
-    screen.types("".join(lines[:2]), pause(0.03))
-    screen.types(lines[2][:at] + "6" + lines[2][at + 1 :], pause(0.05))
-    screen.sees("Zeile 2 passt nicht")
-    screen.watch(pause(4))
-    places = len(lines[2][:at].replace(" ", ""))
-    for key in (UP, *[RIGHT] * places, DELETE):
-        screen.child.send(key)
-        screen.watch(pause(0.3))
-    screen.child.send("b")
-    screen.sees("weiter in Zeile 3")
-    screen.watch(pause(2))
-    screen.child.send(DOWN)
-    screen.watch(pause(0.4))
-    screen.types("".join(lines[3:]), pause(0.03))
+    press("\r")
+    screen.sees("Kein Gerät und kein Zugang")
+    screen.watch(pause(3.5))
+    press(DOWN)
+    screen.sees("Es ist dunkel")
+    screen.watch(pause(2.5))
+    press("\r")
+    # The small scenario, up to its checklist.
+    screen.sees("P-01 Umsehen")
+    screen.sees("halten sie.“")
+    screen.watch(pause(1.5))
+    press("\r")
+    screen.sees("P-02 Sicherungen")
+    press(" ", " ", " ", wait=0.8)
+    screen.sees("▶ Das Licht ist wieder da")
+    screen.watch(pause(1))
+    press("\x1b")
+    screen.sees("P-01 Umsehen")
+    press("\x1b")
+    screen.sees("Es ist dunkel")
+    press(UP)
+    screen.sees("Kein Gerät und kein Zugang")
+    press("\r")
+    # The recovery itself.
+    screen.sees("Wir holen das!“")
+    screen.watch(pause(1.5))
+    press("\r")
+    screen.sees("Testkarten zum Auswählen")
+    screen.watch(pause(1.5))
+    press(DOWN, " ", UP, " ", DOWN, DOWN, " ")
+    screen.sees("Ausgewählt: 3")
+    screen.watch(pause(1))
+    press("\r")
+    # A 6 where the card has a b, which the check characters find.
     screen.sees("Vollständig")
-    screen.watch(pause(2))
-    screen.types("\r")
-    for position, share in ((2, SHARES[0]), (3, SHARES[2])):
+    screen.watch(pause(1.5))
+    line = printed_lines(SHARES[1])[2]
+    places = len(line[: line.index("b")].replace(" ", ""))
+    press(*[UP] * 5, HOME, *[RIGHT] * places, wait=0.08)
+    press(DELETE, "6")
+    screen.sees("Zeile 2 passt nicht")
+    screen.watch(pause(3))
+    press("\x7f", "b")
+    screen.sees("Vollständig")
+    screen.watch(pause(1.2))
+    press("\r")
+    for position in (2, 3):
         screen.sees(f"Karte {position} von 3")
-        screen.watch(pause(1))
-        screen.pastes("\n".join(printed_lines(share)))
         screen.sees("Vollständig")
-        screen.watch(pause(1.2))
-        screen.types("\r")
+        screen.watch(pause(0.8))
+        press("\r")
     screen.sees("6 Beenden und aufräumen")
     screen.watch(pause(4))
     for key, text in (("2", "Entfernen?"), ("j", "Erledigt."), ("4", "Repository: A")):
-        screen.types(key)
+        press(key)
         screen.sees(text)
-        screen.watch(pause(2))
-    screen.types("5")
-    screen.sees("Gesichert in")
-    screen.watch(pause(3))
-    screen.types("6")
+        screen.watch(pause(1.5))
+    press("6")
+    screen.sees("Trotzdem beenden?")
+    screen.watch(pause(1))
+    press("j")
     screen.sees("Alles davon löschen?")
-    screen.watch(pause(2))
-    screen.types("j")
+    screen.watch(pause(1))
+    press("j")
     screen.watch(1)
 
 
