@@ -72,20 +72,21 @@ in {
       no_repository.git.repository = "${backups}/none";
     };
 
-    tests = map (line: lib.head (builtins.match "def (test_[a-z0-9_]+).*" line)) (
-      lib.filter (lib.hasPrefix "def test_") (lib.splitString "\n" (builtins.readFile ./testdata/test_recovery.py))
-    );
+    testsIn = file:
+      map (line: lib.head (builtins.match "def (test_[a-z0-9_]+).*" line))
+      (lib.filter (lib.hasPrefix "def test_") (lib.splitString "\n" (builtins.readFile file)));
+    tests = testsIn ./testdata/test_recovery.py ++ testsIn ./testdata/test_styled.py;
     runTest = name:
       pkgs.runCommand "recovery-${name}" (programs
         // {
           inherit backups;
-          nativeBuildInputs = [(pkgs.python3.withPackages (ps: [ps.pexpect ps.pytest])) pkgs.nodejs pkgs.procps pkgs.rclone];
+          nativeBuildInputs = [(pkgs.python3.withPackages (ps: [ps.pexpect ps.pyte ps.pytest])) pkgs.nodejs pkgs.procps pkgs.rclone];
         }) ''
         export HOME=$TMPDIR/home
         mkdir $HOME
         cp -r ${./testdata} testdata
         cd testdata
-        python -m pytest -q -p no:cacheprovider test_recovery.py -k '${name}'
+        python -m pytest -q -p no:cacheprovider -k '${name}'
         touch $out
       '';
     checks = lib.listToAttrs (map (name: lib.nameValuePair name (runTest name)) tests);

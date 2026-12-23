@@ -39,7 +39,7 @@ class Flow:
             "Tresors.",
         )
         if core.config["test_data"]:
-            ui.warn("TESTDATEN. Diese Fassung öffnet nur einen Übungstresor.")
+            ui.say("TESTDATEN: Diese Fassung öffnet nur einen Übungstresor.")
         if core.started:
             ui.say("Hier liegt noch ein angefangener Versuch.")
             if not ui.confirm("Dort weitermachen? Bei n wird er gelöscht."):

@@ -9,11 +9,23 @@ from .core import Problem, Recovery, default_directory
 from .flow import STEPS, Flow
 from .keyboard import Keyboard
 from .plain import Plain
+from .styled import COLUMNS, LINES, Styled
 
 
 def speaks_utf8() -> bool:
     names = (os.environ.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG"))
     return "utf" in next((name for name in names if name), "").lower()
+
+
+def fits_styled() -> bool:
+    size = os.get_terminal_size()
+    return (
+        speaks_utf8()
+        and "NO_COLOR" not in os.environ
+        and os.environ.get("TERM", "dumb") not in ("dumb", "unknown", "")
+        and size.columns >= COLUMNS
+        and size.lines >= LINES
+    )
 
 
 def main() -> int:
@@ -49,7 +61,7 @@ def main() -> int:
 
     with Keyboard() as keyboard:
         plain = Plain(keyboard, STEPS, ascii_only=not speaks_utf8())
-        ui = plain
+        ui = plain if options.plain or not fits_styled() else Styled(keyboard, STEPS)
         flow = Flow(core, ui)
         code, problem = 0, None
         try:
