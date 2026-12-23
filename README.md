@@ -1,49 +1,148 @@
 # recovery
 
-Opens a password vault and a repository from their backup, with three of six
-shares of a break-glass key, on any computer with Nix and internet access:
+Brings data back from a backup when every device and every login is gone. What
+is left are a few printed cards: a key was split into shares, and some of them,
+for example three of six, rebuild it. No single card reveals anything.
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' run github:OWNER/recovery/COMMIT
+nix --extra-experimental-features 'nix-command flakes' run github:OWNER/REPOSITORY/COMMIT
 ```
 
-`COMMIT` is the full hash with 40 characters. It pins the program and, through
-`flake.lock`, every tool. A shorter hash can also be the name of a branch, which
-whoever controls the account may point at another program.
-
-The program asks for the shares, rebuilds the key, decrypts the access data in
-`packages/recovery/access/`, restores vault and repository with restic and
-starts Vaultwarden on this computer. It only reads the backups. Everything it
-writes lies in one directory, which it deletes at the end if the reader agrees.
+The program asks for the shares, rebuilds the key, decrypts the access data that
+lies in the flake, and follows a guide you configured: restore folders with
+restic, open a Vaultwarden vault on this computer, clone a git repository, show
+a text, ask a question, or run a program of yours. It only reads the backups.
 
 ![The program with test data](docs/demo.gif)
 
-## Try it
+`nix run .#demo` in this repository runs it on test backups and prints the test
+shares. On a terminal of at least 80 by 24 it draws a fixed page. `--plain`
+prints lines instead, and so does every terminal without UTF-8, with `NO_COLOR`
+or too small.
 
-`nix run .#demo` prints three test shares and runs the program on test backups.
-On a terminal of at least 80 by 24 it draws a fixed page. `--plain` prints lines
-instead, and so does every terminal without UTF-8, with `NO_COLOR` or too small.
+## Start in five minutes
 
-`just record` plays `testdata/demo.py` in the build sandbox and writes the
-recording `docs/demo.cast` and the picture `docs/demo.gif`.
+This makes a practice backup and opens it again. You need Nix with flakes.
 
-## What is public here
+```sh
+mkdir my-recovery && cd my-recovery && git init
+nix flake init -t github:tophcodes/recovery
+git add .
+nix run .#split
+```
 
-`packages/recovery/config.toml` names the addresses, hosts and paths of the
-backups. `packages/recovery/access/` holds the access data, encrypted. Three
-shares open them, and nobody can take back a published file: change the values
-at the storage provider when a share or the key gets lost. Both hold test data
-until the first real release.
+`split` shows three cards. Write them down; for this exercise, copying them into
+an editor will do. At the end it prints a recipient, `age1...`. The backup gets
+a password, and the password gets encrypted to that recipient:
 
-## Use from another flake
+```sh
+RECIPIENT=age1...
+P=/tmp/recovery-practice
+mkdir -p $P/documents && echo "it works" >$P/documents/hello.txt
+echo practice-password >$P/password
+nix run nixpkgs#restic -- init -r $P/backup -p $P/password
+nix run nixpkgs#restic -- backup -r $P/backup -p $P/password --host practice $P/documents
+nix run nixpkgs#age -- -r $RECIPIENT -o access/documents.age $P/password
+git add access
+nix run .
+```
 
-- `packages.<system>.recovery` is the program.
-- `lib.mkRecovery pkgs { config, access }` builds it for other data, for example
-  for a test.
+Type two of the three cards, and the folder is back. For real use, change
+`recovery.nix`: the numbers of the shares, the address of your storage, and the
+guide. Then make new cards.
 
-In `packages/recovery/recovery/`, `core.py` does the work and `flow.py` leads the
-conversation. `flow.py` runs with any display that has the methods of
-`plain.py`.
+## Configure
+
+`recovery.nix` is a module. [docs/options.md](docs/options.md) lists all options.
+A misspelled option or a step that names an unknown backup fails the build with a
+message.
+
+```nix
+{
+  language = "en"; # or "de"
+  shares = { threshold = 3; total = 6; };
+
+  access = ./access;
+  backups.vault = {
+    repository = "s3:https://backup.example.org/bucket/server";
+    passwordFile = "vault.age";
+    environmentFile = "storage.age";
+    host = "server";
+    path = "/var/lib/vaultwarden";
+  };
+
+  guide = [
+    { restore = { id = "vault"; backup = "vault"; waiting = "Carrying boxes."; }; }
+    { vaultwarden = { id = "open"; data = "vault"; }; }
+    { text = { text = "Now change the password of your mailbox."; }; }
+  ];
+
+  texts.greeting = "Sit down first. Then one step after the other.";
+}
+```
+
+- The flake-parts module `flakeModules.default` takes this as
+  `perSystem.recovery` and adds the packages `recovery` and `split`.
+- `lib.mkRecovery pkgs ./recovery.nix` gives a set with the same two packages.
+- `examples/` holds two complete configurations that the tests run: a vault with
+  a repository in German, and a single folder in English.
+- Programs that no step needs are not downloaded.
+
+## The cards
+
+`split` makes a new age key, splits it with ssss, rebuilds it from the shares to
+test them (every combination, up to 200), and shows each card once. Key and
+shares only pass through memory. `split --print` puts one file per card into
+`/dev/shm`, waits until you have printed them, and deletes them. It refuses on a
+system without that directory, such as macOS.
+
+Run it on a computer that only you use, with the network off. Whoever sees the
+screen, a remote session or a screen recording sees the shares.
+
+Distribute the cards so that no single place or person holds enough of them.
+Afterwards, try the real cards once.
+
+## Who can open what
+
+- **Enough shares open everything.** Whoever brings together as many cards as
+  the threshold can read all backups in the configuration, without asking you. A
+  Vaultwarden vault still needs its master password.
+- **Fewer shares open nothing.** One card below the threshold gives no hint
+  about the key.
+- **The flake may be public, its content then is too.** Everybody can see the
+  addresses, host names, paths and texts, and can download the encrypted access
+  data. Nobody can take back a published file: if the key leaks years later, old
+  copies open with it. Then change the passwords and access keys at the storage,
+  and make new cards.
+- **Use an access key that can only read.** Then the opened access data cannot
+  delete your backups.
+- **Print the full commit hash, 40 characters.** It pins the program and through
+  `flake.lock` every tool. Someone who takes over the account could otherwise
+  put a program there that collects the shares. A shorter hash can also be the
+  name of a branch.
+- **The computer you type on sees everything.** Use one you trust.
+
+## What it does not do
+
+- It makes no backups and does not check whether yours still run.
+- It does not log you in anywhere. Accounts that ask for a second factor need
+  their own recovery codes.
+- It rebuilds no servers.
+- It does not work without Nix, and the first start needs the internet.
+- The tests run on x86_64 Linux. The packages for aarch64 Linux and macOS
+  evaluate, and nobody has run them yet. Windows needs WSL, also untested.
+
+## Work on it
+
+`just` lists the recipes. `just check` runs everything, `just record` records the
+demo again, `just options` writes the option reference. In
+`packages/recovery/recovery/`, `core.py` does the work and `flow.py` leads the
+conversation with any display that has the methods of `plain.py`. All words lie
+in `module/texts/`.
+
+Planned: a second library for printed instructions, with a card format, page
+templates and a sprite generator. Every step of the guide has an `id`, so that a
+card can refer to the step it explains.
 
 ## License
 
